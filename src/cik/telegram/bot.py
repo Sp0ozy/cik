@@ -111,6 +111,7 @@ async def connect(settings: Settings) -> Bot:
 
 async def poll(bot: Bot, settings: Settings) -> None:
     dp = Dispatcher(sm=make_sessionmaker(settings.database_url))
-    dp.message.register(on_message, F.text)
-    dp.callback_query.register(on_button)
+    # private chats only: groups get no reply, and chat_id == user id keeps message ids per user
+    dp.message.register(on_message, F.text, F.chat.type == "private")
+    dp.callback_query.register(on_button, F.message.chat.type == "private")
     await dp.start_polling(bot, handle_signals=False)
