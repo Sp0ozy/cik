@@ -11,7 +11,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from cik.data.models import AppUser, Category, Entry, ProcessedUpdate, SpendingLimit
+from cik.data.models import (
+    AppUser,
+    Category,
+    Entry,
+    ProcessedUpdate,
+    RawMessage,
+    SpendingLimit,
+    UserKeyword,
+)
 
 
 async def upsert_user(s: AsyncSession, telegram_user_id: int, chat_id: int) -> int:
@@ -66,6 +74,41 @@ async def category_usage(s: AsyncSession, user_id: int, since: datetime) -> dict
         .group_by(Entry.category_id)
     )
     return {c: n for c, n in (await s.execute(stmt)).all()}
+
+
+async def learned_category(
+    s: AsyncSession, user_id: int, words: tuple[str, ...], kind: str
+) -> int | None:
+    """The category the user last filed one of these words under, of the given kind."""
+    stmt = (
+        select(UserKeyword.category_id)
+        .join(Category, Category.id == UserKeyword.category_id)
+        .where(UserKeyword.user_id == user_id, UserKeyword.word.in_(words), Category.kind == kind)
+        .order_by(UserKeyword.updated_at.desc())
+        .limit(1)
+    )
+    return (await s.execute(stmt)).scalar_one_or_none()
+
+
+async def learn(s: AsyncSession, user_id: int, words: list[str], category_id: int) -> None:
+    if not words:
+        return
+    rows = [{"user_id": user_id, "word": w, "category_id": category_id} for w in words]
+    stmt = insert(UserKeyword).values(rows)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["user_id", "word"],
+        set_={"category_id": stmt.excluded.category_id, "updated_at": func.now()},
+    )
+    await s.execute(stmt)
+
+
+async def raw_text(s: AsyncSession, user_id: int, entry_id: int) -> str | None:
+    stmt = (
+        select(RawMessage.text)
+        .join(Entry, Entry.id == RawMessage.entry_id)
+        .where(Entry.user_id == user_id, RawMessage.entry_id == entry_id)
+    )
+    return (await s.execute(stmt)).scalar_one_or_none()
 
 
 async def take_entry_no(s: AsyncSession, user_id: int) -> int:

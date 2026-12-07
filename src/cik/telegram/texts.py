@@ -48,6 +48,9 @@ START = (
 HELP = (
     "<b>Ko Cik prot</b>\n"
     "Ieraksts: vārds un summa, piemēram: kafija 3,50 vai alga 1200\n"
+    "+30 = ienākums, piemēram: mantu pārdošana +30\n"
+    "Ja Cik jautā kategoriju, vari uzrakstīt arī savu, piemēram: suņu frizieris. "
+    "Nākamreiz Cik to atcerēsies.\n"
     "/kopsavilkums: mēneša kopsavilkums\n"
     "/ieraksti: pēdējie ieraksti ar numuriem\n"
     "/labot 36: labot ierakstu pēc numura (/labot last: pēdējo)\n"
@@ -83,7 +86,10 @@ CONFIRM_ACCOUNT_DELETE = (
 )
 ACCOUNT_DELETED = "<b>Konts dzēsts</b>\nVisi tavi dati ir izdzēsti. Lai sāktu no jauna: /start"
 ACCOUNT_DELETE_CANCELLED = "Konta dzēšana atcelta. Nekas netika dzēsts."
-ALL_CATEGORIES = "<b>Visas kategorijas</b>\nIzvēlies, kurai kategorijai pieskaitīt ierakstu."
+ALL_CATEGORIES = (
+    "<b>Visas kategorijas</b>\n"
+    "Izvēlies kategoriju vai uzraksti jaunu nosaukumu: tā kļūs par tavu kategoriju."
+)
 INTERNAL_ERROR = "<b>Kļūda:</b> kaut kas nogāja greizi. Mēģini vēlreiz."
 
 
@@ -135,7 +141,9 @@ def one_line(v: EntryView, now: datetime) -> str:
 
 def saved(v: EntryView, needs_category: bool, now: datetime) -> str:
     text = f"<b>Saglabāts</b>\n{head(v)}\n{_label(v)} · {when(v.occurred_at, now)}"
-    return text + "\nKurai kategorijai to pieskaitīt?" if needs_category else text
+    if not needs_category:
+        return text
+    return text + "\nKurai kategorijai to pieskaitīt? Izvēlies vai uzraksti nosaukumu."
 
 
 def edited(r: EditResult, now: datetime) -> str:
