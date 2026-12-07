@@ -1,12 +1,12 @@
 """aiogram 3 adapter: long polling, typing action, buttons. All logic lives in dialog."""
 
-import contextlib
+import logging
 from datetime import UTC, datetime
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ChatAction, ParseMode
-from aiogram.exceptions import TelegramBadRequest, TelegramNotFound, TelegramUnauthorizedError
+from aiogram.exceptions import TelegramAPIError, TelegramNotFound, TelegramUnauthorizedError
 from aiogram.types import (
     BotCommand,
     CallbackQuery,
@@ -37,6 +37,7 @@ COMMANDS = [
 ]
 
 SM = async_sessionmaker[AsyncSession]
+log = logging.getLogger("cik")
 
 
 class BadTokenError(Exception):
@@ -58,10 +59,22 @@ def _markup(reply: Reply) -> InlineKeyboardMarkup | None:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+async def _send(bot: Bot, chat_id: int, replies: list[Reply]) -> None:
+    """The update is already committed: a failed send is logged, never raised."""
+    for reply in replies:
+        try:
+            await bot.send_message(chat_id, reply.text, reply_markup=_markup(reply))
+        except TelegramAPIError as e:
+            log.warning("send_message failed: %s", type(e).__name__)
+
+
 async def on_message(message: Message, event_update: Update, sm: SM) -> None:
     if message.from_user is None or message.bot is None:
         return
-    await message.bot.send_chat_action(message.chat.id, ChatAction.TYPING)
+    try:
+        await message.bot.send_chat_action(message.chat.id, ChatAction.TYPING)
+    except TelegramAPIError as e:
+        log.debug("send_chat_action failed: %s", type(e).__name__)
     inc = Incoming(
         update_id=event_update.update_id,
         telegram_user_id=message.from_user.id,
@@ -70,8 +83,7 @@ async def on_message(message: Message, event_update: Update, sm: SM) -> None:
         message_id=message.message_id,
         text=message.text,
     )
-    for reply in await handle(sm, inc):
-        await message.answer(reply.text, reply_markup=_markup(reply))
+    await _send(message.bot, message.chat.id, await handle(sm, inc))
 
 
 async def on_button(callback: CallbackQuery, event_update: Update, sm: SM) -> None:
@@ -86,13 +98,14 @@ async def on_button(callback: CallbackQuery, event_update: Update, sm: SM) -> No
         data=callback.data or "",
     )
     replies = await handle(sm, inc)
-    await callback.answer()
-    # buttons are removed after use so they cannot be pressed twice (K2, 3.2.)
-    if isinstance(callback.message, Message):
-        with contextlib.suppress(TelegramBadRequest):
+    try:
+        await callback.answer()
+        # buttons are removed after use so they cannot be pressed twice (K2, 3.2.)
+        if isinstance(callback.message, Message):
             await callback.message.edit_reply_markup(reply_markup=None)
-    for reply in replies:
-        await callback.bot.send_message(chat_id, reply.text, reply_markup=_markup(reply))
+    except TelegramAPIError as e:
+        log.debug("button cleanup failed: %s", type(e).__name__)
+    await _send(callback.bot, chat_id, replies)
 
 
 async def connect(settings: Settings) -> Bot:
@@ -111,6 +124,7 @@ async def connect(settings: Settings) -> Bot:
 
 async def poll(bot: Bot, settings: Settings) -> None:
     dp = Dispatcher(sm=make_sessionmaker(settings.database_url))
-    dp.message.register(on_message, F.text)
-    dp.callback_query.register(on_button)
+    # private chats only: groups get no reply, and chat_id == user id keeps message ids per user
+    dp.message.register(on_message, F.text, F.chat.type == "private")
+    dp.callback_query.register(on_button, F.message.chat.type == "private")
     await dp.start_polling(bot, handle_signals=False)
