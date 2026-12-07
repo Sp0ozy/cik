@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from cik.config import Settings
 from cik.data.db import make_sessionmaker, migrate
 from cik.model import from_settings
+from cik.telegram import texts
 from cik.telegram.dialog import Incoming, Reply, handle
 
 CONSOLE_USER_ID = 1
@@ -22,6 +23,8 @@ INTRO = 'Cik konsole. Raksti ziņu (piemēram: kafija 3,50) vai "@poga". Iziet: 
 def render(reply: Reply) -> str:
     text = html.unescape(re.sub(r"</?(b|blockquote)>", "", reply.text))
     lines = [f"  {line}" for line in text.splitlines()]
+    if reply.document is not None:
+        lines.append(f"  [{texts.EXPORT_FILENAME}, {len(reply.document)} B]")
     if reply.buttons:
         lines.append("  " + "  ".join(f"[{t} → @{d}]" for row in reply.buttons for t, d in row))
     return "\n".join(lines)

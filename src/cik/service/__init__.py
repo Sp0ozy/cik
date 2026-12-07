@@ -4,6 +4,8 @@ Every operation takes a session that is already inside a transaction (cik.data.d
 and the internal user_id taken from a verified update, never from message text.
 """
 
+import csv
+import io
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from decimal import ROUND_FLOOR, Decimal
@@ -328,6 +330,32 @@ async def get_summary(s: AsyncSession, user_id: int, month: date) -> Summary | N
     )
     expense = sum((total for _, total in by_category), Decimal(0))
     return Summary(month, income, expense, by_category, sum(n for *_, n in rows))
+
+
+async def export_csv(s: AsyncSession, user_id: int) -> bytes | None:
+    """API-14: all entries as CSV for a Latvian Excel (UTF-8 with BOM, ";", decimal comma).
+
+    None when the user has no entries.
+    """
+    entries = await repo.all_entries(s, user_id)
+    if not entries:
+        return None
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter=";")
+    writer.writerow(["nr", "datums", "virziens", "summa", "valūta", "kategorija", "avots"])
+    for e in entries:
+        writer.writerow(
+            [
+                e.entry_no,
+                e.occurred_at.astimezone(RIGA).strftime("%Y-%m-%d %H:%M"),
+                "izdevums" if e.direction == "expense" else "ienākums",
+                str(e.amount).replace(".", ","),
+                e.currency,
+                CATEGORIES[CATEGORY_CODES[e.category_id]] if e.category_id else "",
+                e.source or "",
+            ]
+        )
+    return out.getvalue().encode("utf-8-sig")
 
 
 async def set_limit(s: AsyncSession, user_id: int, amount: Decimal | None) -> Decimal | None:

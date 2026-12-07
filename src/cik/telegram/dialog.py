@@ -44,6 +44,7 @@ class Incoming:
 class Reply:
     text: str
     buttons: Buttons = field(default_factory=list)
+    document: bytes | None = None  # sent as a file named texts.EXPORT_FILENAME
 
 
 @dataclass
@@ -174,6 +175,10 @@ async def _route(
         amount = parse_amount(arg)
         await service.set_limit(s, uid, amount)
         return [Reply(texts.limit_saved(amount))]
+    if cmd == "/eksports":
+        ctx.op = "export_csv"
+        data = await service.export_csv(s, uid)
+        return [Reply(texts.EXPORTED, document=data) if data else Reply(texts.NO_ENTRIES)]
     if cmd == "/modelis":
         ctx.op = "get_model_consent"
         if model is None:

@@ -78,6 +78,11 @@ async def list_entries(
     return list((await s.execute(stmt)).scalars()), (await s.execute(total)).scalar_one()
 
 
+async def all_entries(s: AsyncSession, user_id: int) -> list[Entry]:
+    stmt = select(Entry).where(Entry.user_id == user_id).order_by(Entry.entry_no)
+    return list((await s.execute(stmt)).scalars())
+
+
 async def month_totals(
     s: AsyncSession, user_id: int, start: datetime, end: datetime
 ) -> list[tuple[str, int | None, Decimal, int]]:
