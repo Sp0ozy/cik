@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cik.data.db import make_sessionmaker
+from cik.telegram import texts
 from cik.telegram.dialog import Incoming, Reply, handle
 
 SM = async_sessionmaker[AsyncSession]
@@ -36,8 +37,14 @@ async def test_core_flow_texts(sm: SM) -> None:
 
     asked = (await handle(sm, msg("madamei 15")))[0]
     assert "Cits · šodien" in asked.text and "Kurai kategorijai" in asked.text
-    assert asked.buttons[-1] == [("Atstāt „Cits”", "keep:3")]
-    changed = (await handle(sm, press("cat:3:4")))[0]
+    assert [len(row) for row in asked.buttons] == [3, 2, 2]
+    assert asked.buttons[-1] == [("Cits", "keep:3"), ("Vairāk…", "more:3")]
+    every = (await handle(sm, press("more:3")))[0]
+    labels = [label for row in every.buttons for label, _ in row]
+    assert every.text == texts.ALL_CATEGORIES and len(labels) == 25 and "Cits" not in labels
+    assert all(len(row) == 3 for row in every.buttons[:-1])
+    izklaide = next(d for row in every.buttons for label, d in row if label == "Izklaide")
+    changed = (await handle(sm, press(izklaide)))[0]
     assert "Cits → Izklaide" in changed.text
 
     summary = (await handle(sm, msg("/kopsavilkums")))[0].text

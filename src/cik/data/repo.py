@@ -58,6 +58,16 @@ async def categories(s: AsyncSession, user_id: int) -> list[Category]:
     return list((await s.execute(stmt)).scalars())
 
 
+async def category_usage(s: AsyncSession, user_id: int, since: datetime) -> dict[int, int]:
+    """Entries per category id since the given time."""
+    stmt = (
+        select(Entry.category_id, func.count())
+        .where(Entry.user_id == user_id, Entry.occurred_at >= since)
+        .group_by(Entry.category_id)
+    )
+    return {c: n for c, n in (await s.execute(stmt)).all()}
+
+
 async def take_entry_no(s: AsyncSession, user_id: int) -> int:
     stmt = (
         update(AppUser)
