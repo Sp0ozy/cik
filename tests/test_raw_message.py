@@ -10,7 +10,7 @@ SM = async_sessionmaker[AsyncSession]
 
 
 class FakeModel:
-    async def generate(self, text: str) -> str:
+    async def generate(self, text: str, instruction: str, allowed: list[str]) -> str:
         return '{"category": "izklaide"}'
 
 

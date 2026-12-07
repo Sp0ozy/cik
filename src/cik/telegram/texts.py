@@ -61,7 +61,8 @@ HELP = (
     "/help: šis teksts"
 )
 MODEL_EXPLAINED = (
-    "Ja Cik neatpazīst vārdu, visu ziņu (līdz 200 zīmēm) var nosūtīt Google Gemini ASV, "
+    "Ja Cik neatpazīst vārdu, visu ziņu (līdz 200 zīmēm) kopā ar tavu pašu kategoriju "
+    "nosaukumiem var nosūtīt Google Gemini ASV, "
     "lai tas uzmin kategoriju; tas nav obligāti.\n"
     "Bezmaksas plānā Google var izmantot nosūtīto tekstu savu pakalpojumu uzlabošanai, "
     "tāpēc neraksti ziņās personu vārdus vai citas privātas ziņas."

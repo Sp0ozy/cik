@@ -47,8 +47,10 @@ rāda aiz bultiņas, piemēram `@del:1`.
 - K1 R-01 (slēgts kategoriju saraksts, jaunas kategorijas nav) mainīts pēc lietotāja lēmuma:
   lietotāji var pievienot savas kategorijas
 - valodas modelis (Google Gemini): ja `.env` ir `GEMINI_API_KEY` un lietotājs to atļāvis
-  (`/start` vai `/modelis`), nezināma vārda kategoriju uzmin modelis (līdz 200 zīmēm, 5 s
-  taimauts, 50 izsaukumi dienā); kļūdas gadījumā ir „Cits” un pogas. Bez atslēgas modelis
+  (`/start` vai `/modelis`), nezināma vārda kategoriju (arī ienākumam) uzmin modelis (līdz
+  200 zīmēm, 5 s taimauts, 50 izsaukumi dienā). Modelis saņem atļauto sarakstu (tā veida
+  iebūvētās kategorijas un lietotāja paša kategoriju nosaukumus); atbilde ārpus saraksta,
+  kļūda vai „cits” nozīmē „Cits” un pogas. Modeļa atbildi bots neiegaumē. Bez atslēgas modelis
   ir izslēgts. Modelis strādā Gemini bezmaksas līmenī (15 pieprasījumi minūtē, 500 dienā
   projektam); pārsniedzot limitu, bots izmanto „Cits” un pogas. Tas atšķiras no K3 DR-08
   (apmaksātais līmenis). Modeļi ir rezerves secībā (`GEMINI_MODELS`): ja viens ir pārslogots,
