@@ -9,4 +9,4 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     telegram_bot_token: str = ""
-    database_url: str = "postgresql+asyncpg://cik:cik@localhost:5433/cik"
+    database_url: str = "postgresql+asyncpg://cik:cik@127.0.0.1:5433/cik"
