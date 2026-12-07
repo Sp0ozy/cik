@@ -66,6 +66,16 @@ async def test_limit_warning_and_errors(sm: SM) -> None:
     assert no_amount.startswith("<b>Kļūda:</b> Summa nav atrasta")
 
 
+async def test_failed_edit_keeps_waiting_for_the_same_entry(sm: SM) -> None:
+    await handle(sm, msg("/start"))
+    await handle(sm, msg("kafija 3,50"))
+    await handle(sm, msg("/labot 1"))
+    assert "Nav ko mainīt" in (await handle(sm, msg("nezinu")))[0].text
+    assert "−3,50 → −3,00 EUR" in (await handle(sm, msg("3")))[0].text
+    listing = (await handle(sm, msg("/ieraksti")))[0].text
+    assert "(1 no 1)" in listing
+
+
 async def test_duplicate_update_is_ignored(sm: SM) -> None:
     await handle(sm, msg("/start"))
     assert await handle(sm, msg("kafija 1", update_id=999_001))
