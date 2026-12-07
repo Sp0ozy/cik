@@ -69,6 +69,11 @@ class Summary:
         return self.income - self.expense
 
 
+def now() -> datetime:
+    """Current time in Riga; tests replace it to move the clock."""
+    return datetime.now(RIGA)
+
+
 def month_of(moment: datetime) -> date:
     return moment.astimezone(RIGA).date().replace(day=1)
 
@@ -113,11 +118,16 @@ async def claim_update(s: AsyncSession, update_id: int) -> bool:
 
 
 async def _check_limit(s: AsyncSession, user_id: int, at: datetime) -> LimitWarning | None:
-    """80 % and over-limit warnings, each at most once per month (FR-07)."""
+    """80 % and over-limit warnings, each at most once per month (FR-07).
+
+    Only entries of the current Riga month count; older months never touch the markers.
+    """
+    month = month_of(at)
+    if month != month_of(now()):
+        return None
     lim = await repo.get_limit(s, user_id)
     if lim is None:
         return None
-    month = month_of(at)
     spent = await repo.month_expenses(s, user_id, *month_bounds(month))
     percent = int((spent * 100 / lim.amount).to_integral_value(ROUND_FLOOR))
     if spent > lim.amount:

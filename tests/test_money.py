@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
-from helpers import add, user
+from helpers import NOW, add, user
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -14,6 +14,11 @@ from cik.errors import CikError
 
 DEC = date(2026, 12, 1)
 SM = async_sessionmaker[AsyncSession]
+
+
+@pytest.fixture(autouse=True)
+def december_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "now", lambda: NOW)
 
 
 async def summary(sm: SM, user_id: int, month: date = DEC) -> service.Summary | None:
@@ -62,7 +67,9 @@ async def set_limit(sm: SM, uid: int, amount: str) -> None:
         await service.set_limit(s, uid, Decimal(amount))
 
 
-async def test_limit_percent_rounds_down_and_warns_once(sm: SM) -> None:
+async def test_limit_percent_rounds_down_and_warns_once(
+    sm: SM, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uid = await user(sm, 100)
     await set_limit(sm, uid, "600")
     assert (await add(sm, uid, "veikals 412,40")).limit_warning is None
@@ -77,8 +84,20 @@ async def test_limit_percent_rounds_down_and_warns_once(sm: SM) -> None:
     assert over is not None and over.over and over.percent == 114
     assert (await add(sm, uid, "veikals 5")).limit_warning is None
     next_month = datetime(2027, 1, 3, 10, 0, tzinfo=RIGA)
+    monkeypatch.setattr(service, "now", lambda: next_month)
     again = (await add(sm, uid, "veikals 700", at=next_month)).limit_warning
     assert again is not None and again.over
+
+
+async def test_editing_an_older_month_leaves_current_warnings_alone(sm: SM) -> None:
+    uid = await user(sm, 100)
+    await set_limit(sm, uid, "600")
+    await add(sm, uid, "veikals 10", at=datetime(2026, 11, 20, 12, 0, tzinfo=RIGA))
+    assert (await add(sm, uid, "veikals 486")).limit_warning is not None
+    async with transaction(sm) as s:
+        edit = await service.edit_entry(s, uid, 1, amount=Decimal("500"))
+    assert edit.limit_warning is None
+    assert (await add(sm, uid, "maize 1")).limit_warning is None
 
 
 async def test_no_limit_no_warning_and_income_never_warns(sm: SM) -> None:
