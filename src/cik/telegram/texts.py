@@ -55,6 +55,7 @@ HELP = (
     "/limits 600: mēneša tēriņu limits (/limits off: noņemt)\n"
     "/eksports: visi ieraksti CSV failā\n"
     "/modelis: atļaut vai aizliegt Google Gemini minēt kategoriju\n"
+    "/dzest_visu: dzēst kontu un visus datus\n"
     "/help: šis teksts"
 )
 MODEL_EXPLAINED = (
@@ -73,6 +74,14 @@ EXPORTED = "<b>Eksports</b>\nVisi tavi ieraksti CSV failā (atveras ar Excel)."
 EXPORT_FILENAME = "cik_ieraksti.csv"
 UNKNOWN_COMMAND = "Tādu komandu nezinu. Komandas: /help"
 DELETE_CANCELLED = "Dzēšana atcelta."
+CONFIRM_ACCOUNT_DELETE = (
+    "<b>Dzēst visus datus?</b>\n"
+    "Tiks neatgriezeniski izdzēsts tavs konts: visi ieraksti, labojumu vēsture, mēneša limits, "
+    "saglabātie ziņu teksti un valodas modeļa atļauja.\n"
+    "Lai apstiprinātu, uzraksti DZĒST. Jebkura cita atbilde dzēšanu atceļ."
+)
+ACCOUNT_DELETED = "<b>Konts dzēsts</b>\nVisi tavi dati ir izdzēsti. Lai sāktu no jauna: /start"
+ACCOUNT_DELETE_CANCELLED = "Konta dzēšana atcelta. Nekas netika dzēsts."
 INTERNAL_ERROR = "<b>Kļūda:</b> kaut kas nogāja greizi. Mēģini vēlreiz."
 
 
