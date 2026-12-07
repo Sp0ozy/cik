@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cik.config import Settings
 from cik.data.db import make_sessionmaker
+from cik.model import ModelClient, from_settings
 from cik.telegram.dialog import Incoming, Reply, handle
 
 NO_TOKEN = (
@@ -33,6 +34,7 @@ COMMANDS = [
     BotCommand(command="ieraksti", description="Pēdējie ieraksti ar numuriem"),
     BotCommand(command="labot", description="Labot ierakstu pēc numura"),
     BotCommand(command="limits", description="Mēneša tēriņu limits"),
+    BotCommand(command="modelis", description="Google Gemini atļauja"),
     BotCommand(command="help", description="Ko Cik prot un kā rakstīt"),
 ]
 
@@ -68,7 +70,9 @@ async def _send(bot: Bot, chat_id: int, replies: list[Reply]) -> None:
             log.warning("send_message failed: %s", type(e).__name__)
 
 
-async def on_message(message: Message, event_update: Update, sm: SM) -> None:
+async def on_message(
+    message: Message, event_update: Update, sm: SM, model: ModelClient | None
+) -> None:
     if message.from_user is None or message.bot is None:
         return
     try:
@@ -83,10 +87,12 @@ async def on_message(message: Message, event_update: Update, sm: SM) -> None:
         message_id=message.message_id,
         text=message.text,
     )
-    await _send(message.bot, message.chat.id, await handle(sm, inc))
+    await _send(message.bot, message.chat.id, await handle(sm, inc, model))
 
 
-async def on_button(callback: CallbackQuery, event_update: Update, sm: SM) -> None:
+async def on_button(
+    callback: CallbackQuery, event_update: Update, sm: SM, model: ModelClient | None
+) -> None:
     if callback.bot is None:
         return
     chat_id = callback.message.chat.id if callback.message else callback.from_user.id
@@ -97,7 +103,7 @@ async def on_button(callback: CallbackQuery, event_update: Update, sm: SM) -> No
         occurred_at=datetime.now(UTC),
         data=callback.data or "",
     )
-    replies = await handle(sm, inc)
+    replies = await handle(sm, inc, model)
     try:
         await callback.answer()
         # buttons are removed after use so they cannot be pressed twice (K2, 3.2.)
@@ -123,7 +129,7 @@ async def connect(settings: Settings) -> Bot:
 
 
 async def poll(bot: Bot, settings: Settings) -> None:
-    dp = Dispatcher(sm=make_sessionmaker(settings.database_url))
+    dp = Dispatcher(sm=make_sessionmaker(settings.database_url), model=from_settings(settings))
     # private chats only: groups get no reply, and chat_id == user id keeps message ids per user
     dp.message.register(on_message, F.text, F.chat.type == "private")
     dp.callback_query.register(on_button, F.message.chat.type == "private")

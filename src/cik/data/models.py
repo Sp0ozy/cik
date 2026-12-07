@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy import (
     CHAR,
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -36,6 +37,12 @@ class AppUser(Base):
     chat_id: Mapped[int] = mapped_column(BigInteger)
     next_entry_no: Mapped[int] = mapped_column(Integer, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+    # DR-02: NULL means not asked yet
+    model_consent: Mapped[bool | None] = mapped_column(Boolean)
+    model_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # R-05: calls made on model_calls_day (Riga date)
+    model_calls_day: Mapped[date | None] = mapped_column(Date)
+    model_calls_n: Mapped[int] = mapped_column(SmallInteger, server_default="0")
 
 
 class Category(Base):
