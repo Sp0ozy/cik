@@ -460,7 +460,7 @@ def _summarize(start: date, rows: list[tuple[str, int, Decimal, int]], cats: Cat
 
 
 async def export_csv(s: AsyncSession, user_id: int) -> bytes | None:
-    """API-14: all entries as CSV for a Latvian Excel (UTF-8 with BOM, ";", decimal comma).
+    """API-14: all entries as standard CSV (UTF-8 with BOM, ",", decimal point).
 
     None when the user has no entries.
     """
@@ -469,7 +469,7 @@ async def export_csv(s: AsyncSession, user_id: int) -> bytes | None:
         return None
     cats = await _categories(s, user_id)
     out = io.StringIO()
-    writer = csv.writer(out, delimiter=";")
+    writer = csv.writer(out)
     writer.writerow(["nr", "datums", "virziens", "summa", "valūta", "kategorija", "avots"])
     for e in entries:
         writer.writerow(
@@ -477,7 +477,7 @@ async def export_csv(s: AsyncSession, user_id: int) -> bytes | None:
                 e.entry_no,
                 e.occurred_at.astimezone(RIGA).strftime("%Y-%m-%d %H:%M"),
                 _cell("izdevums" if e.direction == "expense" else "ienākums"),
-                str(e.amount).replace(".", ","),
+                str(e.amount),
                 _cell(e.currency),
                 _cell(cats[e.category_id].name),
                 _cell(e.source or ""),
