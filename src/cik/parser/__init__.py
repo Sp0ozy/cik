@@ -11,9 +11,11 @@ from decimal import Decimal
 from pathlib import Path
 
 from cik import errors
-from cik.categories import BUILTIN, EXPENSE, INCOME
+from cik.categories import BUILTIN, EXPENSE, INCOME, OTHER
 
 MAX_AMOUNT = Decimal("1000000")
+SUGGESTIONS = 5
+USAGE_BOOST = 0.1  # added to the most-used category's score, less to the others
 
 _NUMBER = re.compile(r"^([-+]?)(\d[\d.,]*)(?:€|eur|eiro)?$")
 _GROUP_HEAD = re.compile(r"^[-+]?\d{1,3}$")
@@ -151,3 +153,37 @@ def parse_message(text: str) -> Parsed:
     kind = INCOME if income else EXPENSE
     code = next((KEYWORDS[kind][w] for w in words if w in KEYWORDS[kind]), None)
     return Parsed(amount, kind, code, " ".join(raw)[:50] if income else None, words)
+
+
+def _trigrams(word: str) -> set[str]:
+    padded = f" {word} "
+    return {padded[i : i + 3] for i in range(len(padded) - 2)}
+
+
+def similarity(a: str, b: str) -> float:
+    """Jaccard similarity of the two words' character trigrams, 0..1."""
+    ta, tb = _trigrams(a), _trigrams(b)
+    return len(ta & tb) / len(ta | tb)
+
+
+def _terms(c: Choice) -> list[str]:
+    """Words that describe a category: its name and, for a built-in, its keywords."""
+    keywords = [w for w, code in KEYWORDS[c.kind].items() if c.code and code == c.code]
+    return [*normalize(c.name).split(), *keywords]
+
+
+def suggest(words: tuple[str, ...], choices: list[Choice], usage: dict[int, int]) -> list[Choice]:
+    """The SUGGESTIONS best categories for the message words, "cits" left out.
+
+    Score: the best trigram similarity between a message word and a category term, plus up to
+    USAGE_BOOST for how often the user picked the category (usage: entries per category id).
+    Ties keep the order of choices.
+    """
+    candidates = [c for c in choices if c.code != OTHER]
+    top = max((usage.get(c.id, 0) for c in candidates), default=0)
+
+    def score(c: Choice) -> float:
+        best = max((similarity(w, t) for w in words for t in _terms(c)), default=0.0)
+        return best + (USAGE_BOOST * usage.get(c.id, 0) / top if top else 0.0)
+
+    return sorted(candidates, key=score, reverse=True)[:SUGGESTIONS]

@@ -27,7 +27,14 @@ from cik.data.models import (
     SpendingLimit,
 )
 from cik.model import ModelClient, guess_category
-from cik.parser import Choice, check_amount, match_category, parse_amount, parse_message
+from cik.parser import (
+    Choice,
+    check_amount,
+    match_category,
+    parse_amount,
+    parse_message,
+    suggest,
+)
 
 
 @dataclass(frozen=True)
@@ -264,8 +271,21 @@ async def add_entry(
     warning = await _check_limit(s, user_id, occurred_at) if kind == EXPENSE else None
     if code is not None:
         return AddResult(_view(entry, cats), False, warning, False)
-    options = [c for c in cats.values() if c.kind == kind and c.code != OTHER]
-    return AddResult(_view(entry, cats), True, warning, False, options[:6])
+    year = datetime(now().year, 1, 1, tzinfo=RIGA)
+    usage = await repo.category_usage(s, user_id, year)
+    options = suggest(parsed.words, _of_kind(cats, kind), usage)
+    return AddResult(_view(entry, cats), True, warning, False, options)
+
+
+def _of_kind(cats: Categories, kind: str) -> list[Choice]:
+    return [c for c in cats.values() if c.kind == kind]
+
+
+async def category_choices(s: AsyncSession, user_id: int, ref: EntryRef) -> list[Choice]:
+    """Every category the entry can move to: the user's own first, then the built-ins."""
+    entry = await _resolve(s, user_id, ref)
+    cats = await _categories(s, user_id)
+    return [c for c in _of_kind(cats, entry.direction) if c.id != entry.category_id]
 
 
 async def _resolve(s: AsyncSession, user_id: int, ref: EntryRef) -> Entry:
@@ -343,7 +363,7 @@ async def edit_entry_from_text(
             raise
     entry = await _resolve(s, user_id, ref)
     cats = await _categories(s, user_id)
-    chosen = match_category(text, [c for c in cats.values() if c.kind == entry.direction])
+    chosen = match_category(text, _of_kind(cats, entry.direction))
     if chosen is None:
         raise errors.nothing_to_change()
     return await edit_entry(s, user_id, ref, category_id=chosen.id)

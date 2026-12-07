@@ -83,6 +83,7 @@ CONFIRM_ACCOUNT_DELETE = (
 )
 ACCOUNT_DELETED = "<b>Konts dzēsts</b>\nVisi tavi dati ir izdzēsti. Lai sāktu no jauna: /start"
 ACCOUNT_DELETE_CANCELLED = "Konta dzēšana atcelta. Nekas netika dzēsts."
+ALL_CATEGORIES = "<b>Visas kategorijas</b>\nIzvēlies, kurai kategorijai pieskaitīt ierakstu."
 INTERNAL_ERROR = "<b>Kļūda:</b> kaut kas nogāja greizi. Mēģini vēlreiz."
 
 

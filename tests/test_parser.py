@@ -4,7 +4,15 @@ import pytest
 
 from cik.categories import BUILTIN, EXPENSE, INCOME
 from cik.errors import CikError
-from cik.parser import KEYWORDS, Choice, match_category, normalize, parse_amount, parse_message
+from cik.parser import (
+    KEYWORDS,
+    Choice,
+    match_category,
+    normalize,
+    parse_amount,
+    parse_message,
+    suggest,
+)
 
 
 @pytest.mark.parametrize(
@@ -163,3 +171,44 @@ def test_match_category_by_name_or_keyword(typed: str, expected: int | None) -> 
 def test_keyword_file_covers_every_builtin_category() -> None:
     for kind, codes in BUILTIN.items():
         assert set(KEYWORDS[kind].values()) == set(codes), kind
+
+
+def builtins(kind: str) -> list[Choice]:
+    return [Choice(i, kind, code, name) for i, (code, name) in enumerate(BUILTIN[kind].items())]
+
+
+def first_suggestion(text: str, usage: dict[int, int] | None = None) -> str | None:
+    parsed = parse_message(text)
+    return suggest(parsed.words, builtins(parsed.direction), usage or {})[0].code
+
+
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        ("restorānā 25", "restorani"),
+        ("restorans 25", "restorani"),
+        ("restorānos 25", "restorani"),
+        ("benzins 40", "degviela"),
+        ("benzīntanks 40", "degviela"),
+        ("aptiekā 7", "aptieka"),
+        ("aptiekas 7", "aptieka"),
+        ("mantu pardosana +30", "pardosana"),
+        ("mantu pārdošanai +30", "pardosana"),
+    ],
+)
+def test_suggestions_put_the_closest_category_first(text: str, code: str) -> None:
+    assert first_suggestion(text) == code
+
+
+def test_suggestions_without_a_match_follow_usage_and_skip_cits() -> None:
+    choices = builtins(EXPENSE)
+    by_code = {c.code: c.id for c in choices}
+    usage = {by_code["sports"]: 9, by_code["auto"]: 3, by_code["cits"]: 50}
+    picked = suggest(("qqq",), choices, usage)
+    assert [c.code for c in picked[:2]] == ["sports", "auto"]
+    assert len(picked) == 5 and "cits" not in [c.code for c in picked]
+
+
+def test_usage_boost_does_not_beat_a_clear_match() -> None:
+    usage = {c.id: 100 for c in builtins(EXPENSE) if c.code == "sports"}
+    assert first_suggestion("restorans 25", usage) == "restorani"

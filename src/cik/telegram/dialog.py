@@ -96,10 +96,14 @@ def _entry_buttons(entry_id: int) -> Buttons:
     return [[("Labot", f"edit:{entry_id}"), ("Dzēst", f"del:{entry_id}")]]
 
 
-def _category_buttons(entry_id: int, choices: list[Choice]) -> Buttons:
+def _choice_buttons(entry_id: int, choices: list[Choice]) -> Buttons:
     rows = [choices[i : i + 3] for i in range(0, len(choices), 3)]
-    buttons = [[(c.name, f"cat:{entry_id}:{c.id}") for c in row] for row in rows]
-    return [*buttons, [("Atstāt „Cits”", f"keep:{entry_id}")]]
+    return [[(c.name, f"cat:{entry_id}:{c.id}") for c in row] for row in rows]
+
+
+def _category_buttons(entry_id: int, suggestions: list[Choice]) -> Buttons:
+    more = [("Cits", f"keep:{entry_id}"), ("Vairāk…", f"more:{entry_id}")]
+    return [*_choice_buttons(entry_id, suggestions), more]
 
 
 def _with_warning(main: Reply, warning: service.LimitWarning | None) -> list[Reply]:
@@ -258,6 +262,10 @@ async def _button(
     if action == "delok":
         ctx.op = "delete_entry"
         return [Reply(texts.deleted(await service.delete_entry(s, uid, ref), now))]
+    if action == "more":
+        ctx.op = "category_choices"
+        choices = await service.category_choices(s, uid, ref)
+        return [Reply(texts.ALL_CATEGORIES, _choice_buttons(ref.id, choices))]
     if action == "cat" and len(args) == 2 and args[1].isdigit():
         ctx.op = "set_category"
         return _edited(await service.set_category(s, uid, ref, int(args[1])), now)

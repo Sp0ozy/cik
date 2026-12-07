@@ -67,7 +67,7 @@ async def test_confirmed_deletion_removes_only_that_user(sm: SM, word: str) -> N
 async def test_stale_button_after_reregistering_hits_nothing(sm: SM, stale: str) -> None:
     await say(sm, A, "/start")
     old = (await handle(sm, msg(A, "madamei 5")))[0]
-    assert ("Atstāt „Cits”", "keep:1") in old.buttons[-1]
+    assert ("Cits", "keep:1") in old.buttons[-1]
     await say(sm, A, "/dzest_visu")
     await say(sm, A, "DZĒST")
     await say(sm, A, "/start")
