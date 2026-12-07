@@ -50,12 +50,16 @@ rāda aiz bultiņas, piemēram `@del:1`.
   jebkura cita atbilde atceļ. Vienā transakcijā dzēš lietotāju un visus viņa datus; pēc tam
   jāsāk ar `/start`
 - `/help`
+- plānotie uzdevumi (Rīgas laikā, kamēr bots strādā): katru nakti 03:00 dzēš ierakstus un
+  to izmaiņas, kas vecākas par 24 mēnešiem, ziņu tekstus pēc 30 dienām un apstrādātos
+  atjauninājumus pēc 7 dienām; pirmdienās 09:00 nedēļas kopsavilkums (ienākumi, izdevumi,
+  starpība, 3 lielākās kategorijas) tiem, kam iepriekšējā nedēļā bija ieraksti
 - svešu ierakstu nevar ne redzēt, ne labot (atbilde: ieraksts nav atrasts); atkārtota ziņa
   vai atjauninājums neveido otru ierakstu
 
 ## Kas izgriezts (nav šajā versijā)
 
-PIN (un tātad arī dzēšana pēc 24 h bez PIN),
-plānotie uzdevumi (nedēļas kopsavilkums, datu dzēšana pēc termiņa), dublējumi, Caddy un
-webhook. Bots strādā ar long polling, tāpēc HTTPS nav vajadzīgs. Maksāšanas veids (FR-09)
+PIN (un tātad arī dzēšana pēc 24 h bez PIN), APScheduler (plānotie uzdevumi glabājas tikai
+atmiņā: ja bots 03:00 nestrādā, dzēšana notiek nākamajā naktī, un nokavētais nedēļas
+kopsavilkums netiek sūtīts), dublējumi, Caddy un webhook. Bots strādā ar long polling, tāpēc HTTPS nav vajadzīgs. Maksāšanas veids (FR-09)
 arī nav ieviests.
