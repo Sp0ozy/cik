@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 from pydantic import BaseModel
 
 from cik.categories import CATEGORIES
@@ -37,19 +37,27 @@ class ModelClient(Protocol):
 
 
 class Gemini:
-    def __init__(self, api_key: str, model: str) -> None:
+    def __init__(self, api_key: str, models: list[str]) -> None:
         self._client = genai.Client(api_key=api_key)
-        self._model = model
+        self._models = models
         self._config = types.GenerateContentConfig(
             system_instruction=INSTRUCTION,
             response_mime_type="application/json",
             response_schema=Guess,
-            thinking_config=types.ThinkingConfig(thinking_level="minimal"),
         )
 
     async def generate(self, text: str) -> str:
+        """Tries each model in order, skipping a busy (503), over-quota (429) or gone (404) one."""
+        for name in self._models[:-1]:
+            try:
+                return await self._call(name, text)
+            except errors.APIError as e:
+                log.info("model %s failed: %s %s", name, type(e).__name__, e.code)
+        return await self._call(self._models[-1], text)
+
+    async def _call(self, name: str, text: str) -> str:
         response = await self._client.aio.models.generate_content(
-            model=self._model, contents=text, config=self._config
+            model=name, contents=text, config=self._config
         )
         return response.text or ""
 
@@ -57,7 +65,8 @@ class Gemini:
 def from_settings(settings: Settings) -> ModelClient | None:
     """None when GEMINI_API_KEY is empty: the bot then works without the model."""
     key = settings.gemini_api_key.strip()
-    return Gemini(key, settings.gemini_model) if key else None
+    models = [m.strip() for m in settings.gemini_models.split(",") if m.strip()]
+    return Gemini(key, models) if key and models else None
 
 
 async def guess_category(client: ModelClient, text: str) -> str | None:

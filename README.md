@@ -37,7 +37,8 @@ rāda aiz bultiņas, piemēram `@del:1`.
   taimauts, 50 izsaukumi dienā); kļūdas gadījumā ir „Cits” un pogas. Bez atslēgas modelis
   ir izslēgts. Modelis strādā Gemini bezmaksas līmenī (15 pieprasījumi minūtē, 500 dienā
   projektam); pārsniedzot limitu, bots izmanto „Cits” un pogas. Tas atšķiras no K3 DR-08
-  (apmaksātais līmenis)
+  (apmaksātais līmenis). Modeļi ir rezerves secībā (`GEMINI_MODELS`): ja viens ir pārslogots,
+  pārsniedz limitu vai vairs nav pieejams, bots mēģina nākamo. Visiem kopā ir tie paši 5 s.
 - ja kategoriju neatrada parsētājs, sākotnējais ziņas teksts glabājas tabulā `raw_message`
   (to dzēš kopā ar ierakstu)
 - `/ieraksti`: pēdējie ieraksti ar numuriem
