@@ -7,6 +7,7 @@ from cik.errors import CikError
 from cik.parser import (
     KEYWORDS,
     Choice,
+    learnable_words,
     match_category,
     normalize,
     parse_amount,
@@ -212,3 +213,21 @@ def test_suggestions_without_a_match_follow_usage_and_skip_cits() -> None:
 def test_usage_boost_does_not_beat_a_clear_match() -> None:
     usage = {c.id: 100 for c in builtins(EXPENSE) if c.code == "sports"}
     assert first_suggestion("restorans 25", usage) == "restorani"
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("alga -30", EXPENSE),
+        ("alga +30", INCOME),
+        ("kafija +30", INCOME),
+        ("kafija dzeramnauda 5", EXPENSE),
+        ("dzeramnauda 5", INCOME),
+    ],
+)
+def test_sign_wins_and_mixed_keywords_stay_expense(text: str, kind: str) -> None:
+    assert parse_message(text).direction == kind
+
+
+def test_only_words_with_three_letters_are_learned() -> None:
+    assert learnable_words("--- 123x ab1c a-b abc-- x.y 5") == ["abc--"]
