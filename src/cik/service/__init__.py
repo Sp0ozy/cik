@@ -180,9 +180,12 @@ async def set_model_consent(s: AsyncSession, user_id: int, consent: bool) -> Non
 
 
 async def _model_category(
-    s: AsyncSession, user_id: int, text: str, model: ModelClient
-) -> str | None:
-    """FR-05 only with consent (DR-02) and at most MODEL_CALLS_PER_DAY per Riga day (R-05)."""
+    s: AsyncSession, user_id: int, text: str, model: ModelClient, choices: list[Choice]
+) -> Choice | None:
+    """FR-05 only with consent (DR-02) and at most MODEL_CALLS_PER_DAY per Riga day (R-05).
+
+    The model may answer only with one of choices: a built-in code or an own category name.
+    """
     user = await _user(s, user_id)
     if not user.model_consent:
         return None
@@ -194,8 +197,12 @@ async def _model_category(
     user.model_calls_n += 1
     # shortcut: the call runs inside the update's transaction and holds a connection for up
     # to 5 s; move it out of the transaction if the connection pool ever runs short.
-    code = await guess_category(model, text)
-    return None if code == OTHER else code
+    allowed = {c.code or c.name: c for c in choices}
+    answer = await guess_category(
+        model, text, choices[0].kind, {a: c.name for a, c in allowed.items()}
+    )
+    chosen = allowed.get(answer) if answer else None
+    return None if chosen is None or chosen.code == OTHER else chosen
 
 
 async def delete_account(s: AsyncSession, user_id: int) -> None:
@@ -243,8 +250,8 @@ async def add_entry(
     """API-04. A repeated source_message_id returns the existing entry.
 
     The category comes from, in order: a word the user filed before (user_keyword), the
-    keyword dictionary, the model (expenses only, if any). Otherwise the entry is saved as
-    "cits" of its kind and the user is asked (NFR-02).
+    keyword dictionary, the model (if any; the model's answer is not learned). Otherwise the
+    entry is saved as "cits" of its kind and the user is asked (NFR-02).
     """
     cats = await _categories(s, user_id)
     existing = await repo.find_entry_by_message(s, user_id, source_message_id)
@@ -257,10 +264,10 @@ async def add_entry(
     parsed_by = "user" if category_id else "parser"
     if category_id is None and parsed.category is not None:
         category_id = _builtin(cats, kind, parsed.category).id
-    if category_id is None and kind == EXPENSE and model is not None:
-        code = await _model_category(s, user_id, text, model)
-        if code is not None:
-            category_id, parsed_by = _builtin(cats, kind, code).id, "model"
+    if category_id is None and model is not None:
+        guess = await _model_category(s, user_id, text, model, _of_kind(cats, kind))
+        if guess is not None:
+            category_id, parsed_by = guess.id, "model"
     entry = Entry(
         user_id=user_id,
         entry_no=entry_no,

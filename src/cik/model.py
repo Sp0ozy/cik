@@ -1,64 +1,62 @@
-"""Model client (K3 component "Modeļa klients"): an expense category from Gemini (FR-05).
+"""Model client (K3 component "Modeļa klients"): a category from Gemini (FR-05).
 
-Sends at most MAX_CHARS of the message, nothing else. Never logs the text or the answer (NFR-07).
+Sends at most MAX_CHARS of the message and the allowed category list, nothing else. Never logs
+the text or the answer (NFR-07); the fallback chain logs only model names and error codes.
 """
 
 import asyncio
+import json
 import logging
-from enum import StrEnum
 from typing import Protocol
 
 from google import genai
 from google.genai import errors, types
-from pydantic import BaseModel
 
-from cik.categories import BUILTIN, EXPENSE
 from cik.config import Settings
 
 MAX_CHARS = 200
 TIMEOUT = 5.0  # NFR-02
 INSTRUCTION = (
-    "Classify a short Latvian expense note into one spending category: "
-    "partika (groceries, food), kafija (coffee, cafe), transports (transport, fuel, taxi), "
-    "izklaide (entertainment, hobbies), majoklis (rent, utilities, home), "
-    "veseliba (health, pharmacy, doctor), cits (anything else). Answer only with JSON."
+    "Classify a short Latvian {kind} note into exactly one category. Allowed answers, each "
+    "followed by its Latvian name in brackets: {allowed}. Answer 'cits' if none fits. "
+    "Answer only with JSON."
 )
 
-CategoryCode = StrEnum("CategoryCode", {code: code for code in BUILTIN[EXPENSE]})
 log = logging.getLogger("cik")
 
 
-class Guess(BaseModel):
-    category: CategoryCode  # R-01: anything outside the closed list fails validation
-
-
 class ModelClient(Protocol):
-    async def generate(self, text: str) -> str: ...
+    async def generate(self, text: str, instruction: str, allowed: list[str]) -> str: ...
 
 
 class Gemini:
     def __init__(self, api_key: str, models: list[str]) -> None:
         self._client = genai.Client(api_key=api_key)
         self._models = models
-        self._config = types.GenerateContentConfig(
-            system_instruction=INSTRUCTION,
-            response_mime_type="application/json",
-            response_schema=Guess,
-        )
 
-    async def generate(self, text: str) -> str:
+    async def generate(self, text: str, instruction: str, allowed: list[str]) -> str:
         """Tries each model in order, skipping a busy (503), over-quota (429) or gone (404) one."""
+        config = types.GenerateContentConfig(
+            system_instruction=instruction,
+            response_mime_type="application/json",
+            response_schema=types.Schema(
+                type=types.Type.OBJECT,
+                properties={"category": types.Schema(type=types.Type.STRING, enum=allowed)},
+                required=["category"],
+            ),
+        )
         for name in self._models[:-1]:
             try:
-                return await self._call(name, text)
+                return await self._call(name, text, config)
             except errors.APIError as e:
-                log.info("model %s failed: %s %s", name, type(e).__name__, e.code)
-        return await self._call(self._models[-1], text)
+                log.info("model %s skipped: %s %s", name, type(e).__name__, e.code)
+        return await self._call(self._models[-1], text, config)
 
-    async def _call(self, name: str, text: str) -> str:
+    async def _call(self, name: str, text: str, config: types.GenerateContentConfig) -> str:
         response = await self._client.aio.models.generate_content(
-            model=name, contents=text, config=self._config
+            model=name, contents=text, config=config
         )
+        log.info("model %s answered", name)
         return response.text or ""
 
 
@@ -69,11 +67,23 @@ def from_settings(settings: Settings) -> ModelClient | None:
     return Gemini(key, models) if key and models else None
 
 
-async def guess_category(client: ModelClient, text: str) -> str | None:
-    """A closed category code, or None on any error, timeout or invalid answer."""
+async def guess_category(
+    client: ModelClient, text: str, kind: str, allowed: dict[str, str]
+) -> str | None:
+    """One of the allowed answers (built-in codes, own category names), or None on any error,
+    timeout or an answer outside the list. allowed maps each answer to its display name."""
+    instruction = INSTRUCTION.format(
+        kind=kind, allowed=", ".join(f"{a} ({name})" for a, name in allowed.items())
+    )
     try:
-        raw = await asyncio.wait_for(client.generate(text[:MAX_CHARS]), TIMEOUT)
-        return Guess.model_validate_json(raw).category.value
+        raw = await asyncio.wait_for(
+            client.generate(text[:MAX_CHARS], instruction, list(allowed)), TIMEOUT
+        )
+        answer = json.loads(raw)["category"]
     except Exception as e:
         log.warning("model call failed: %s", type(e).__name__)
         return None
+    if not isinstance(answer, str) or answer not in allowed:
+        log.warning("model answer not in the allowed list")
+        return None
+    return answer

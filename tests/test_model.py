@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -12,20 +13,25 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from cik import model, service
 from cik.config import Settings
 from cik.data.db import transaction
-from cik.data.models import AppUser, Entry
+from cik.data.models import AppUser, Category, Entry, UserKeyword
 from cik.telegram import texts
 from cik.telegram.dialog import CONSENT_BUTTONS, Incoming, handle
 
 SM = async_sessionmaker[AsyncSession]
 UNKNOWN = "boulings 12"
+DOG = "Suņu frizieris"
+ALLOWED = {"veseliba": "Veselība", "transports": "Transports", "degviela": "Degviela"}
 
 
 class FakeModel:
     def __init__(self, answer: str = '{"category": "izklaide"}', delay: float = 0) -> None:
         self.answer, self.delay, self.calls = answer, delay, list[str]()
+        self.instructions, self.allowed = list[str](), list[list[str]]()
 
-    async def generate(self, text: str) -> str:
+    async def generate(self, text: str, instruction: str, allowed: list[str]) -> str:
         self.calls.append(text)
+        self.instructions.append(instruction)
+        self.allowed.append(allowed)
         await asyncio.sleep(self.delay)
         return self.answer
 
@@ -137,19 +143,19 @@ def gemini_with(outcomes: dict[str, int | str]) -> tuple[model.Gemini, FakeModel
 
 async def test_busy_or_retired_models_fall_through_to_the_next() -> None:
     g, fake = gemini_with({"a": 503, "b": 429, "c": 404, "d": '{"category": "veseliba"}'})
-    assert await model.guess_category(g, "aptieka 7,20") == "veseliba"
+    assert await model.guess_category(g, "aptieka 7,20", "expense", ALLOWED) == "veseliba"
     assert fake.tried == ["a", "b", "c", "d"]
 
 
 async def test_first_model_answers_and_others_are_not_called() -> None:
     g, fake = gemini_with({"a": '{"category": "transports"}', "b": 503})
-    assert await model.guess_category(g, "benzins 40") == "transports"
+    assert await model.guess_category(g, "benzins 40", "expense", ALLOWED) == "transports"
     assert fake.tried == ["a"]
 
 
 async def test_all_models_failing_gives_none() -> None:
     g, _ = gemini_with({"a": 503, "b": 429})
-    assert await model.guess_category(g, "x 1") is None
+    assert await model.guess_category(g, "x 1", "expense", ALLOWED) is None
 
 
 def test_models_list_from_settings() -> None:
@@ -181,3 +187,47 @@ async def test_without_api_key_bot_behaves_as_before(sm: SM) -> None:
     assert len(await handle(sm, msg(1, "/start"))) == 1
     assert (await handle(sm, msg(2, "/modelis")))[0].text == texts.MODEL_OFF
     assert model.from_settings(Settings(gemini_api_key=" ")) is None
+
+
+async def test_model_chooses_among_the_kind_with_own_categories_by_name(sm: SM) -> None:
+    uid = await consenting_user(sm)
+    async with transaction(sm) as s:
+        s.add(Category(name_lv=DOG, kind="expense", user_id=uid))
+    fake = FakeModel(json.dumps({"category": DOG}))
+    r = await add(sm, uid, "Bobim matu griezums 30", model=fake)
+    assert (r.entry.category, r.needs_category) == (DOG, False)
+    assert DOG in fake.allowed[0] and "partika" in fake.allowed[0]
+    assert "alga" not in fake.allowed[0] and "expense" in fake.instructions[0]
+    async with transaction(sm) as s:
+        assert (await s.execute(select(UserKeyword))).first() is None
+
+
+async def test_income_without_a_category_goes_to_the_model(sm: SM) -> None:
+    uid, fake = await consenting_user(sm), FakeModel('{"category": "pardosana"}')
+    r = await add(sm, uid, "vecais velo +80", model=fake)
+    assert (r.entry.direction, r.entry.category, r.needs_category) == (
+        "income",
+        "Pārdošana",
+        False,
+    )
+    assert await parsed_by(sm, uid, 1) == "model"
+    assert "alga" in fake.allowed[0] and "partika" not in fake.allowed[0]
+
+
+async def test_answer_of_the_other_kind_is_rejected(sm: SM) -> None:
+    uid = await consenting_user(sm)
+    r = await add(sm, uid, UNKNOWN, model=FakeModel('{"category": "alga"}'))
+    assert (r.entry.category, r.needs_category) == ("Cits", True)
+
+
+async def test_fallback_chain_logs_names_and_codes_only(caplog: pytest.LogCaptureFixture) -> None:
+    g, _ = gemini_with({"a": 503, "b": 429, "c": '{"category": "degviela"}'})
+    with caplog.at_level(logging.INFO, logger="cik"):
+        assert await model.guess_category(g, "benzins 40", "expense", ALLOWED) == "degviela"
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == [
+        "model a skipped: APIError 503",
+        "model b skipped: APIError 429",
+        "model c answered",
+    ]
+    assert "benzins" not in caplog.text and "degviela" not in caplog.text
