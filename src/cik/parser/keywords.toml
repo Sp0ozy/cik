@@ -1,0 +1,25 @@
+# Keyword dictionary (K3, 2.1.): changed by pull request, checked by tests/test_parser.py.
+# Lowercase words, matched exactly, so each needed word form is written out.
+# [expense] keys are category codes from cik/categories.py.
+
+[income]
+words = [
+    "alga", "algu", "avanss", "prēmija", "prēmiju", "dzeramnauda", "dzeramnaudu",
+    "honorārs", "honorāru", "stipendija", "stipendiju", "pabalsts", "ienākums",
+    "ienākumi", "atmaksa", "pārdevu",
+]
+
+[expense]
+partika = [
+    "pārtika", "pārtikai", "veikals", "veikalā", "maize", "maizi", "piens", "pienu",
+    "produkti", "pusdienas", "vakariņas", "brokastis", "ēdiens", "rimi", "maxima", "lidl",
+]
+kafija = ["kafija", "kafiju", "kafejnīca", "kafejnīcā", "tēja", "tēju", "kapučīno", "latte"]
+transports = [
+    "transports", "transportam", "taksis", "taksi", "bolt", "degviela", "degvielu",
+    "benzīns", "autobuss", "tramvajs", "trolejbuss", "vilciens", "e-talons", "stāvvieta",
+]
+izklaide = ["izklaide", "izklaidei", "kino", "teātris", "koncerts", "bārs", "alus", "netflix", "spotify"]
+majoklis = ["mājoklis", "mājoklim", "īre", "īri", "komunālie", "elektrība", "apkure", "internets"]
+veseliba = ["veselība", "veselībai", "aptieka", "aptiekā", "zāles", "ārsts", "zobārsts", "sports"]
+cits = ["cits", "citi"]
