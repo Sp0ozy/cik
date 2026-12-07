@@ -7,7 +7,7 @@ services:
       POSTGRES_DB: cik
     ports:
       # 5433 on the host, so a locally installed PostgreSQL on 5432 does not clash
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/initdb:/docker-entrypoint-initdb.d:ro
