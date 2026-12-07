@@ -7,7 +7,7 @@ and the internal user_id taken from a verified update, never from message text.
 import csv
 import io
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Literal
 
@@ -17,13 +17,23 @@ from cik import errors
 from cik.categories import CATEGORIES, CATEGORY_CODES, CATEGORY_IDS
 from cik.config import RIGA
 from cik.data import repo
-from cik.data.models import AppUser, Entry, EntryChange, RawMessage, SpendingLimit
+from cik.data.models import (
+    AppUser,
+    Entry,
+    EntryChange,
+    ProcessedUpdate,
+    RawMessage,
+    SpendingLimit,
+)
 from cik.model import ModelClient, guess_category
 from cik.parser import category_from_text, check_amount, parse_amount, parse_message
 
 EntryRef = int | Literal["last"]
+Job = Literal["retention", "weekly"]
 PAGE_SIZE = 5
 MODEL_CALLS_PER_DAY = 50  # R-05
+RETENTION_AT = time(3, 0)  # daily, Riga (DR-09)
+WEEKLY_AT = time(9, 0)  # Mondays, Riga (FR-10)
 
 
 @dataclass(frozen=True)
@@ -62,7 +72,7 @@ class EditResult:
 
 @dataclass(frozen=True)
 class Summary:
-    month: date
+    month: date  # first day of the period: the month, or the Monday for a weekly summary
     income: Decimal
     expense: Decimal
     by_category: list[tuple[str, Decimal]]
@@ -325,8 +335,10 @@ async def list_entries(s: AsyncSession, user_id: int, page: int = 1) -> tuple[li
 async def get_summary(s: AsyncSession, user_id: int, month: date) -> Summary | None:
     """API-09: None when the month has no entries (empty state)."""
     rows = await repo.month_totals(s, user_id, *month_bounds(month))
-    if not rows:
-        return None
+    return _summarize(month, rows) if rows else None
+
+
+def _summarize(start: date, rows: list[tuple[str, int | None, Decimal, int]]) -> Summary:
     income = sum((total for d, _, total, _ in rows if d == "income"), Decimal(0))
     by_category = sorted(
         ((CATEGORY_CODES[c], total) for d, c, total, _ in rows if d == "expense" and c),
@@ -334,7 +346,7 @@ async def get_summary(s: AsyncSession, user_id: int, month: date) -> Summary | N
         reverse=True,
     )
     expense = sum((total for _, total in by_category), Decimal(0))
-    return Summary(month, income, expense, by_category, sum(n for *_, n in rows))
+    return Summary(start, income, expense, by_category, sum(n for *_, n in rows))
 
 
 async def export_csv(s: AsyncSession, user_id: int) -> bytes | None:
@@ -382,3 +394,59 @@ async def set_limit(s: AsyncSession, user_id: int, amount: Decimal | None) -> De
 async def get_limit(s: AsyncSession, user_id: int) -> Decimal | None:
     lim = await repo.get_limit(s, user_id)
     return lim.amount if lim else None
+
+
+def _riga_at(day: date, clock: time) -> datetime:
+    return datetime.combine(day, clock, RIGA).astimezone(UTC)
+
+
+def next_run(now: datetime) -> tuple[datetime, Job]:
+    """The first job strictly after now, as a UTC time: daily retention or Monday summary."""
+    now = now.astimezone(UTC)
+    today = now.astimezone(RIGA).date()
+    daily = _riga_at(today, RETENTION_AT)
+    if daily <= now:
+        daily = _riga_at(today + timedelta(days=1), RETENTION_AT)
+    monday = today - timedelta(days=today.weekday())
+    weekly = _riga_at(monday, WEEKLY_AT)
+    if weekly <= now:
+        weekly = _riga_at(monday + timedelta(days=7), WEEKLY_AT)
+    return (daily, "retention") if daily < weekly else (weekly, "weekly")
+
+
+def _years_ago(moment: datetime, years: int) -> datetime:
+    try:
+        return moment.replace(year=moment.year - years)
+    except ValueError:  # 29 February
+        return moment.replace(year=moment.year - years, day=28)
+
+
+async def purge_expired(s: AsyncSession, now: datetime) -> dict[str, int]:
+    """DR-09: entries and their changes after 24 months, texts after 30 days, updates after 7."""
+    now = now.astimezone(RIGA)
+    return {
+        "entry": await repo.delete_before(s, Entry.occurred_at, _years_ago(now, 2)),
+        "entry_change": await repo.delete_before(s, EntryChange.changed_at, _years_ago(now, 2)),
+        "raw_message": await repo.delete_before(s, RawMessage.stored_at, now - timedelta(30)),
+        "processed_update": await repo.delete_before(
+            s, ProcessedUpdate.received_at, now - timedelta(7)
+        ),
+    }
+
+
+def last_week(now: datetime) -> tuple[datetime, datetime]:
+    """[Monday 00:00, next Monday 00:00) of the previous week in Riga time."""
+    today = now.astimezone(RIGA).date()
+    monday = today - timedelta(days=today.weekday())
+    start = datetime.combine(monday - timedelta(days=7), time(), RIGA)
+    return start, datetime.combine(monday, time(), RIGA)
+
+
+async def weekly_summaries(s: AsyncSession, now: datetime) -> list[tuple[int, Summary]]:
+    """FR-10: (chat_id, summary) for every user with an entry in the previous week."""
+    start, end = last_week(now)
+    result = []
+    for user_id, chat_id in await repo.users_with_entries(s, start, end):
+        rows = await repo.month_totals(s, user_id, start, end)
+        result.append((chat_id, _summarize(start.date(), rows)))
+    return result
