@@ -4,7 +4,7 @@ import pytest
 
 from cik.categories import CATEGORIES
 from cik.errors import CikError
-from cik.parser import KEYWORDS, category_from_text, parse_amount, parse_message
+from cik.parser import KEYWORDS, Parsed, category_from_text, parse_amount, parse_message
 
 
 @pytest.mark.parametrize(
@@ -59,7 +59,7 @@ def test_no_amount(text: str) -> None:
     assert "kafija 3,50" in e.value.user_message
 
 
-@pytest.mark.parametrize("text", ["kafija 0", "kafija -5", "kafija 1000000,01", "kafija 0,00"])
+@pytest.mark.parametrize("text", ["kafija 0", "kafija -0", "kafija 1000000,01", "kafija 0,00"])
 def test_out_of_range(text: str) -> None:
     with pytest.raises(CikError) as e:
         parse_message(text)
@@ -73,6 +73,25 @@ def test_direction_and_category() -> None:
     assert (income.direction, income.category, income.source) == ("income", None, "alga")
     unknown = parse_message("dāvana 15")
     assert (unknown.direction, unknown.category) == ("expense", None)
+
+
+@pytest.mark.parametrize(
+    ("text", "amount", "source"),
+    [
+        ("mantu pardosana +30", "30.00", "mantu pardosana"),
+        ("mantu pardosana + 30", "30.00", "mantu pardosana"),
+        ("+30,50 kaut kas", "30.50", "kaut kas"),
+        ("atdeva +1 200", "1200.00", "atdeva"),
+        ("kafija +3", "3.00", "kafija"),
+    ],
+)
+def test_plus_sign_means_income(text: str, amount: str, source: str) -> None:
+    assert parse_message(text) == Parsed(Decimal(amount), "income", None, source)
+
+
+@pytest.mark.parametrize("text", ["veikals -30", "veikals - 30"])
+def test_minus_sign_stays_expense(text: str) -> None:
+    assert parse_message(text) == Parsed(Decimal("30.00"), "expense", "partika", None)
 
 
 def test_error_detail_has_no_amount_or_text() -> None:
