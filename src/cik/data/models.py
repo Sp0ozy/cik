@@ -46,11 +46,34 @@ class AppUser(Base):
 
 
 class Category(Base):
-    __tablename__ = "category"
+    """Built-in (user_id NULL, ASCII code) or a user's own (code NULL); names are unique per
+    (user, kind) ignoring case (index category_name_key in migration 0004)."""
 
-    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
-    code: Mapped[str] = mapped_column(Text, unique=True)
+    __tablename__ = "category"
+    __table_args__ = (
+        UniqueConstraint("kind", "code"),
+        CheckConstraint("kind IN ('expense', 'income')", name="kind"),
+        CheckConstraint("(user_id IS NULL) = (code IS NOT NULL)", name="builtin_has_code"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str | None] = mapped_column(Text)
     name_lv: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+
+
+class UserKeyword(Base):
+    """A normalized word the user once filed under a category; it decides next time."""
+
+    __tablename__ = "user_keyword"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    word: Mapped[str] = mapped_column(Text, primary_key=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("category.id", ondelete="CASCADE"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
 
 
 class Entry(Base):
@@ -61,9 +84,6 @@ class Entry(Base):
         CheckConstraint("direction IN ('expense', 'income')", name="direction"),
         CheckConstraint("amount > 0 AND amount <= 1000000", name="amount_range"),
         CheckConstraint("currency = 'EUR'", name="currency_eur"),
-        CheckConstraint(
-            "(direction = 'expense') = (category_id IS NOT NULL)", name="category_for_expense"
-        ),
         CheckConstraint("char_length(source) <= 50", name="source_len"),
         CheckConstraint("parsed_by IN ('parser', 'model', 'user')", name="parsed_by"),
         Index("ix_entry_user_occurred", "user_id", "occurred_at"),
@@ -75,7 +95,7 @@ class Entry(Base):
     direction: Mapped[str] = mapped_column(Text)
     amount: Mapped[Decimal] = mapped_column(AMOUNT)
     currency: Mapped[str] = mapped_column(CHAR(3), server_default="EUR")
-    category_id: Mapped[int | None] = mapped_column(SmallInteger, ForeignKey("category.id"))
+    category_id: Mapped[int] = mapped_column(ForeignKey("category.id"))
     source: Mapped[str | None] = mapped_column(Text)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)

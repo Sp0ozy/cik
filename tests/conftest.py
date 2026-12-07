@@ -12,7 +12,15 @@ from cik.data.db import MIGRATIONS, make_sessionmaker
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://cik:cik@127.0.0.1:5433/cik_test"
 )
-TABLES = "entry_change, entry, spending_limit, processed_update, app_user"
+# TRUNCATE ... CASCADE would also empty category (it references app_user) and lose the
+# built-ins, so users are deleted and their rows go by ON DELETE CASCADE.
+RESET = [
+    "DELETE FROM app_user",
+    "DELETE FROM processed_update",
+    "ALTER SEQUENCE app_user_id_seq RESTART",
+    "ALTER SEQUENCE entry_id_seq RESTART",
+    "ALTER SEQUENCE entry_change_id_seq RESTART",
+]
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -30,6 +38,7 @@ def schema() -> Iterator[None]:
 async def sm() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     maker = make_sessionmaker(TEST_DATABASE_URL)
     async with maker() as s, s.begin():
-        await s.execute(text(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE"))
+        for statement in RESET:
+            await s.execute(text(statement))
     yield maker
     await maker.kw["bind"].dispose()
