@@ -16,7 +16,8 @@ MAX_AMOUNT = Decimal("1000000")
 INCOME = "income"
 
 _NUMBER = re.compile(r"^([-+]?)(\d[\d.,]*)(?:€|eur|eiro)?$")
-_GROUP_HEAD = re.compile(r"^\d{1,3}$")
+_GROUP_HEAD = re.compile(r"^[-+]?\d{1,3}$")
+_GROUPED = re.compile(r"^[-+]?\d{1,3}(\d{3})+$")
 _GROUP_TAIL = re.compile(r"^\d{3}(?:[.,]\d{1,2})?(?:€|eur|eiro)?$")
 _CURRENCY_WORDS = {"€", "eur", "eiro"}
 _STRIP = ".,!?:;\"'„“”()"
@@ -54,15 +55,17 @@ def _tokens(text: str) -> list[str]:
     out: list[str] = []
     for tok in raw:
         prev = out[-1] if out else ""
-        joinable = _GROUP_HEAD.match(prev) or (re.match(r"^\d{1,3}(\d{3})+$", prev) is not None)
+        joinable = _GROUP_HEAD.match(prev) or _GROUPED.match(prev)
         if out and joinable and _GROUP_TAIL.match(tok):
             out[-1] = prev + tok
+        elif prev in ("+", "-") and tok[:1].isdigit():
+            out[-1] = prev + tok  # "+ 30" is "+30"
         else:
             out.append(tok)
     return out
 
 
-def _to_decimal(sign: str, digits: str) -> Decimal:
+def _to_decimal(digits: str) -> Decimal:
     seps = [c for c in digits if c in ".,"]
     if len(seps) > 1:
         raise errors.amount_ambiguous("parser: several separators")
@@ -74,7 +77,7 @@ def _to_decimal(sign: str, digits: str) -> Decimal:
         value = Decimal(f"{whole}.{frac}")
     else:
         value = Decimal(digits)
-    return check_amount(-value if sign == "-" else value)
+    return check_amount(value)
 
 
 def check_amount(value: Decimal) -> Decimal:
@@ -84,7 +87,8 @@ def check_amount(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.01"))
 
 
-def _split(text: str) -> tuple[Decimal, list[str]]:
+def _split(text: str) -> tuple[Decimal, str, list[str]]:
+    """(amount, its sign "+", "-" or "", the other words)."""
     numbers: list[tuple[str, str]] = []
     words: list[str] = []
     for tok in _tokens(text):
@@ -101,11 +105,12 @@ def _split(text: str) -> tuple[Decimal, list[str]]:
         raise errors.amount_not_found()
     if len(numbers) > 1:
         raise errors.amount_ambiguous("parser: several numbers")
-    return _to_decimal(*numbers[0]), words
+    sign, digits = numbers[0]
+    return _to_decimal(digits), sign, words
 
 
 def parse_amount(text: str) -> Decimal:
-    """The single amount in text, ignoring words (used by /limits and edits)."""
+    """The single amount in text, ignoring words and sign (used by /limits and edits)."""
     return _split(text)[0]
 
 
@@ -119,8 +124,9 @@ def category_from_text(text: str) -> str | None:
 
 
 def parse_message(text: str) -> Parsed:
-    amount, words = _split(text)
+    """A leading "+" on the amount means income; "-" or no sign leaves it to the keywords."""
+    amount, sign, words = _split(text)
     target = next((KEYWORDS[w] for w in words if w in KEYWORDS), None)
-    if target == INCOME:
+    if target == INCOME or sign == "+":
         return Parsed(amount, "income", None, " ".join(words)[:50])
     return Parsed(amount, "expense", target, None)
