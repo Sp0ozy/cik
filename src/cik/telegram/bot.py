@@ -1,5 +1,6 @@
 """aiogram 3 adapter: long polling, typing action, buttons. All logic lives in dialog."""
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 
@@ -78,24 +79,35 @@ async def _send(bot: Bot, chat_id: int, replies: list[Reply]) -> None:
             log.warning("send_message failed: %s", type(e).__name__)
 
 
+# shortcut: one small lock per user who ever wrote, never removed; prune idle locks (or use a
+# bounded cache) when there are many users.
+_user_locks: dict[int, asyncio.Lock] = {}
+
+
+def user_lock(telegram_user_id: int) -> asyncio.Lock:
+    """aiogram runs updates as parallel tasks; one user's updates must still run in order."""
+    return _user_locks.setdefault(telegram_user_id, asyncio.Lock())
+
+
 async def on_message(
     message: Message, event_update: Update, sm: SM, model: ModelClient | None
 ) -> None:
     if message.from_user is None or message.bot is None:
         return
-    try:
-        await message.bot.send_chat_action(message.chat.id, ChatAction.TYPING)
-    except TelegramAPIError as e:
-        log.debug("send_chat_action failed: %s", type(e).__name__)
-    inc = Incoming(
-        update_id=event_update.update_id,
-        telegram_user_id=message.from_user.id,
-        chat_id=message.chat.id,
-        occurred_at=message.date,
-        message_id=message.message_id,
-        text=message.text,
-    )
-    await _send(message.bot, message.chat.id, await handle(sm, inc, model))
+    async with user_lock(message.from_user.id):
+        try:
+            await message.bot.send_chat_action(message.chat.id, ChatAction.TYPING)
+        except TelegramAPIError as e:
+            log.debug("send_chat_action failed: %s", type(e).__name__)
+        inc = Incoming(
+            update_id=event_update.update_id,
+            telegram_user_id=message.from_user.id,
+            chat_id=message.chat.id,
+            occurred_at=message.date,
+            message_id=message.message_id,
+            text=message.text,
+        )
+        await _send(message.bot, message.chat.id, await handle(sm, inc, model))
 
 
 async def on_button(
@@ -103,23 +115,24 @@ async def on_button(
 ) -> None:
     if callback.bot is None:
         return
-    chat_id = callback.message.chat.id if callback.message else callback.from_user.id
-    inc = Incoming(
-        update_id=event_update.update_id,
-        telegram_user_id=callback.from_user.id,
-        chat_id=chat_id,
-        occurred_at=datetime.now(UTC),
-        data=callback.data or "",
-    )
-    replies = await handle(sm, inc, model)
-    try:
-        await callback.answer()
-        # buttons are removed after use so they cannot be pressed twice (K2, 3.2.)
-        if isinstance(callback.message, Message):
-            await callback.message.edit_reply_markup(reply_markup=None)
-    except TelegramAPIError as e:
-        log.debug("button cleanup failed: %s", type(e).__name__)
-    await _send(callback.bot, chat_id, replies)
+    async with user_lock(callback.from_user.id):
+        chat_id = callback.message.chat.id if callback.message else callback.from_user.id
+        inc = Incoming(
+            update_id=event_update.update_id,
+            telegram_user_id=callback.from_user.id,
+            chat_id=chat_id,
+            occurred_at=datetime.now(UTC),
+            data=callback.data or "",
+        )
+        replies = await handle(sm, inc, model)
+        try:
+            await callback.answer()
+            # buttons are removed after use so they cannot be pressed twice (K2, 3.2.)
+            if isinstance(callback.message, Message):
+                await callback.message.edit_reply_markup(reply_markup=None)
+        except TelegramAPIError as e:
+            log.debug("button cleanup failed: %s", type(e).__name__)
+        await _send(callback.bot, chat_id, replies)
 
 
 async def connect(settings: Settings) -> Bot:
