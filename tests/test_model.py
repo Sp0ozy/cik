@@ -1,8 +1,10 @@
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
+from google.genai import errors
 from helpers import NOW, add, user
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -111,6 +113,49 @@ async def test_daily_limit_resets_next_riga_day(sm: SM, monkeypatch: pytest.Monk
     async with transaction(sm) as s:
         u = await s.get(AppUser, uid)
     assert u is not None and (u.model_calls_day, u.model_calls_n) == (NOW.date() + timedelta(1), 1)
+
+
+class FakeModels:
+    """Stands in for genai's aio.models: each name answers or raises a given error code."""
+
+    def __init__(self, outcomes: dict[str, int | str]) -> None:
+        self.outcomes, self.tried = outcomes, list[str]()
+
+    async def generate_content(self, model: str, contents: str, config: object) -> SimpleNamespace:
+        self.tried.append(model)
+        outcome = self.outcomes[model]
+        if isinstance(outcome, int):
+            raise errors.APIError(outcome, {"error": {"code": outcome, "message": "x"}})
+        return SimpleNamespace(text=outcome)
+
+
+def gemini_with(outcomes: dict[str, int | str]) -> tuple[model.Gemini, FakeModels]:
+    g, fake = model.Gemini("key", list(outcomes)), FakeModels(outcomes)
+    g._client = SimpleNamespace(aio=SimpleNamespace(models=fake))  # type: ignore[assignment]
+    return g, fake
+
+
+async def test_busy_or_retired_models_fall_through_to_the_next() -> None:
+    g, fake = gemini_with({"a": 503, "b": 429, "c": 404, "d": '{"category": "veseliba"}'})
+    assert await model.guess_category(g, "aptieka 7,20") == "veseliba"
+    assert fake.tried == ["a", "b", "c", "d"]
+
+
+async def test_first_model_answers_and_others_are_not_called() -> None:
+    g, fake = gemini_with({"a": '{"category": "transports"}', "b": 503})
+    assert await model.guess_category(g, "benzins 40") == "transports"
+    assert fake.tried == ["a"]
+
+
+async def test_all_models_failing_gives_none() -> None:
+    g, _ = gemini_with({"a": 503, "b": 429})
+    assert await model.guess_category(g, "x 1") is None
+
+
+def test_models_list_from_settings() -> None:
+    g = model.from_settings(Settings(gemini_api_key="k", gemini_models=" a , b ,"))
+    assert isinstance(g, model.Gemini) and g._models == ["a", "b"]
+    assert model.from_settings(Settings(gemini_api_key="k", gemini_models=" ")) is None
 
 
 def msg(update_id: int, text: str | None = None, data: str | None = None) -> Incoming:
