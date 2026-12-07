@@ -44,6 +44,7 @@ class Gemini:
             system_instruction=INSTRUCTION,
             response_mime_type="application/json",
             response_schema=Guess,
+            thinking_config=types.ThinkingConfig(thinking_level="minimal"),
         )
 
     async def generate(self, text: str) -> str:

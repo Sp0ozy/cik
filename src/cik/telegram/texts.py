@@ -59,8 +59,8 @@ HELP = (
     "/help: šis teksts"
 )
 MODEL_EXPLAINED = (
-    "Nepazīstamus vārdus es varu nosūtīt Google Gemini (ASV), lai tas uzmin kategoriju; "
-    "tas nav obligāti."
+    "Ja Cik neatpazīst vārdu, visu ziņu (līdz 200 zīmēm) var nosūtīt Google Gemini ASV, "
+    "lai tas uzmin kategoriju; tas nav obligāti."
 )
 CONSENT_QUESTION = f"{MODEL_EXPLAINED}\nMainīt vēlāk: /modelis"
 MODEL_OFF = "Valodas modelis šajā serverī nav ieslēgts."
@@ -242,7 +242,7 @@ def model_state(consent: bool | None) -> str:
 
 def consent_saved(consent: bool) -> str:
     if consent:
-        return "<b>Saglabāts</b>\nNepazīstamus vārdus sūtīšu Google Gemini. Atsaukt: /modelis"
+        return "<b>Saglabāts</b>\nZiņas ar neatpazītu vārdu sūtīšu Google Gemini. Atsaukt: /modelis"
     return "<b>Saglabāts</b>\nGoogle Gemini neko nesūtīšu. Mainīt: /modelis"
 
 
