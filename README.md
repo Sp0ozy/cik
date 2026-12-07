@@ -44,13 +44,15 @@ rāda aiz bultiņas, piemēram `@del:1`.
 - `/labot <nr|last>`, `/labot 3 2,80`, dzēšana ar apstiprinājumu; katra izmaiņa
   saglabājas tabulā `entry_change`
 - `/limits 600` un `/limits off`: brīdinājums pie 80 % un pārsniegumā, katrs vienreiz mēnesī
+- `/eksports`: visi ieraksti CSV failā (UTF-8 ar BOM, atdalītājs `;`, decimālkomats, lai
+  latviskais Excel parāda garumzīmes un summas)
 - `/help`
 - svešu ierakstu nevar ne redzēt, ne labot (atbilde: ieraksts nav atrasts); atkārtota ziņa
   vai atjauninājums neveido otru ierakstu
 
 ## Kas izgriezts (nav šajā versijā)
 
-PIN, CSV eksports, konta dzēšana,
+PIN, konta dzēšana,
 plānotie uzdevumi (nedēļas kopsavilkums, datu dzēšana pēc termiņa), dublējumi, Caddy un
 webhook. Bots strādā ar long polling, tāpēc HTTPS nav vajadzīgs. Maksāšanas veids (FR-09)
 arī nav ieviests.
