@@ -1,0 +1,286 @@
+"""Service layer: all business rules (K3 operations API-03..API-10).
+
+Every operation takes a session that is already inside a transaction (cik.data.db.transaction)
+and the internal user_id taken from a verified update, never from message text.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time
+from decimal import ROUND_FLOOR, Decimal
+from typing import Any, Literal
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cik import errors
+from cik.categories import CATEGORIES, CATEGORY_CODES, CATEGORY_IDS
+from cik.config import RIGA
+from cik.data import repo
+from cik.data.models import Entry, EntryChange, SpendingLimit
+from cik.parser import category_from_text, check_amount, parse_amount, parse_message
+
+EntryRef = int | Literal["last"]
+PAGE_SIZE = 5
+
+
+@dataclass(frozen=True)
+class EntryView:
+    entry_no: int
+    direction: str
+    amount: Decimal
+    currency: str
+    category: str | None
+    source: str | None
+    occurred_at: datetime
+
+
+@dataclass(frozen=True)
+class LimitWarning:
+    spent: Decimal
+    limit: Decimal
+    percent: int  # rounded down (K3, 2.3.)
+    over: bool
+
+
+@dataclass(frozen=True)
+class AddResult:
+    entry: EntryView
+    needs_category: bool
+    limit_warning: LimitWarning | None
+    duplicate: bool
+
+
+@dataclass(frozen=True)
+class EditResult:
+    old: EntryView
+    new: EntryView
+    limit_warning: LimitWarning | None
+
+
+@dataclass(frozen=True)
+class Summary:
+    month: date
+    income: Decimal
+    expense: Decimal
+    by_category: list[tuple[str, Decimal]]
+    count: int
+
+    @property
+    def difference(self) -> Decimal:
+        return self.income - self.expense
+
+
+def month_of(moment: datetime) -> date:
+    return moment.astimezone(RIGA).date().replace(day=1)
+
+
+def month_bounds(month: date) -> tuple[datetime, datetime]:
+    nxt = date(month.year + month.month // 12, month.month % 12 + 1, 1)
+    return datetime.combine(month, time(), RIGA), datetime.combine(nxt, time(), RIGA)
+
+
+def _view(e: Entry) -> EntryView:
+    category = CATEGORY_CODES[e.category_id] if e.category_id else None
+    return EntryView(
+        e.entry_no, e.direction, e.amount, e.currency, category, e.source, e.occurred_at
+    )
+
+
+def _values(v: EntryView) -> dict[str, Any]:
+    return {
+        "amount": str(v.amount),
+        "direction": v.direction,
+        "category": v.category,
+        "source": v.source,
+        "occurred_at": v.occurred_at.isoformat(),
+    }
+
+
+async def register_user(s: AsyncSession, telegram_user_id: int, chat_id: int) -> int:
+    """API-03: idempotent; returns the internal user id."""
+    return await repo.upsert_user(s, telegram_user_id, chat_id)
+
+
+async def get_user_id(s: AsyncSession, telegram_user_id: int) -> int:
+    user_id = await repo.find_user_id(s, telegram_user_id)
+    if user_id is None:
+        raise errors.user_not_registered()
+    return user_id
+
+
+async def claim_update(s: AsyncSession, update_id: int) -> bool:
+    """False if this update_id was already processed (NFR-11)."""
+    return await repo.claim_update(s, update_id)
+
+
+async def _check_limit(s: AsyncSession, user_id: int, at: datetime) -> LimitWarning | None:
+    """80 % and over-limit warnings, each at most once per month (FR-07)."""
+    lim = await repo.get_limit(s, user_id)
+    if lim is None:
+        return None
+    month = month_of(at)
+    spent = await repo.month_expenses(s, user_id, *month_bounds(month))
+    percent = int((spent * 100 / lim.amount).to_integral_value(ROUND_FLOOR))
+    if spent > lim.amount:
+        if lim.warned_over_month == month:
+            return None
+        lim.warned_over_month = lim.warned_80_month = month
+        return LimitWarning(spent, lim.amount, percent, True)
+    if percent >= 80 and lim.warned_80_month != month:
+        lim.warned_80_month = month
+        return LimitWarning(spent, lim.amount, percent, False)
+    return None
+
+
+async def add_entry(
+    s: AsyncSession, user_id: int, text: str, occurred_at: datetime, source_message_id: int
+) -> AddResult:
+    """API-04. A repeated source_message_id returns the existing entry."""
+    existing = await repo.find_entry_by_message(s, user_id, source_message_id)
+    if existing is not None:
+        return AddResult(_view(existing), False, None, True)
+    parsed = parse_message(text)
+    expense = parsed.direction == "expense"
+    entry = Entry(
+        user_id=user_id,
+        entry_no=await repo.take_entry_no(s, user_id),
+        direction=parsed.direction,
+        amount=parsed.amount,
+        currency="EUR",
+        category_id=CATEGORY_IDS[parsed.category or "cits"] if expense else None,
+        source=parsed.source,
+        occurred_at=occurred_at,
+        source_message_id=source_message_id,
+        parsed_by="parser",
+    )
+    s.add(entry)
+    await s.flush()
+    warning = await _check_limit(s, user_id, occurred_at) if expense else None
+    return AddResult(_view(entry), expense and parsed.category is None, warning, False)
+
+
+async def _resolve(s: AsyncSession, user_id: int, ref: EntryRef) -> Entry:
+    entry_no = await repo.last_entry_no(s, user_id) if ref == "last" else ref
+    entry = await repo.find_entry(s, user_id, entry_no) if entry_no is not None else None
+    if entry is None:
+        raise errors.entry_not_found()
+    return entry
+
+
+async def get_entry(s: AsyncSession, user_id: int, ref: EntryRef) -> EntryView:
+    return _view(await _resolve(s, user_id, ref))
+
+
+async def edit_entry(
+    s: AsyncSession,
+    user_id: int,
+    ref: EntryRef,
+    amount: Decimal | None = None,
+    category_code: str | None = None,
+) -> EditResult:
+    """API-06 (and API-05 set_category). Writes entry_change in the same transaction."""
+    entry = await _resolve(s, user_id, ref)
+    old = _view(entry)
+    if amount is not None:
+        entry.amount = check_amount(amount)
+    if category_code is not None:
+        if category_code not in CATEGORIES or entry.direction == "income":
+            raise errors.category_unknown()
+        entry.category_id = CATEGORY_IDS[category_code]
+    new = _view(entry)
+    if new == old:
+        raise errors.nothing_to_change()
+    entry.updated_at = datetime.now(UTC)
+    s.add(
+        EntryChange(
+            user_id=user_id,
+            entry_no=entry.entry_no,
+            change_type="edit",
+            old_values=_values(old),
+            new_values=_values(new),
+        )
+    )
+    await s.flush()
+    warning = None
+    if entry.direction == "expense" and new.amount != old.amount:
+        warning = await _check_limit(s, user_id, entry.occurred_at)
+    return EditResult(old, new, warning)
+
+
+async def set_category(s: AsyncSession, user_id: int, entry_no: int, code: str) -> EditResult:
+    """API-05: answer to the category question (S-05)."""
+    return await edit_entry(s, user_id, entry_no, category_code=code)
+
+
+async def edit_entry_from_text(
+    s: AsyncSession, user_id: int, ref: EntryRef, text: str
+) -> EditResult:
+    """A typed new value: an amount ("3,00") or a category ("transports")."""
+    try:
+        return await edit_entry(s, user_id, ref, amount=parse_amount(text))
+    except errors.CikError as e:
+        if e.code != "AMOUNT_NOT_FOUND":
+            raise
+    code = category_from_text(text)
+    if code is None:
+        raise errors.nothing_to_change()
+    return await edit_entry(s, user_id, ref, category_code=code)
+
+
+async def delete_entry(s: AsyncSession, user_id: int, ref: EntryRef) -> EntryView:
+    """API-07. The entry_change row keeps the old values."""
+    entry = await _resolve(s, user_id, ref)
+    old = _view(entry)
+    s.add(
+        EntryChange(
+            user_id=user_id,
+            entry_no=entry.entry_no,
+            change_type="delete",
+            old_values=_values(old),
+            new_values=None,
+        )
+    )
+    await s.delete(entry)
+    await s.flush()
+    return old
+
+
+async def list_entries(s: AsyncSession, user_id: int, page: int = 1) -> tuple[list[EntryView], int]:
+    """API-08: newest first, PAGE_SIZE per page; returns (entries, total count)."""
+    rows, total = await repo.list_entries(s, user_id, (max(page, 1) - 1) * PAGE_SIZE, PAGE_SIZE)
+    return [_view(e) for e in rows], total
+
+
+async def get_summary(s: AsyncSession, user_id: int, month: date) -> Summary | None:
+    """API-09: None when the month has no entries (empty state)."""
+    rows = await repo.month_totals(s, user_id, *month_bounds(month))
+    if not rows:
+        return None
+    income = sum((total for d, _, total, _ in rows if d == "income"), Decimal(0))
+    by_category = sorted(
+        ((CATEGORY_CODES[c], total) for d, c, total, _ in rows if d == "expense" and c),
+        key=lambda item: item[1],
+        reverse=True,
+    )
+    expense = sum((total for _, total in by_category), Decimal(0))
+    return Summary(month, income, expense, by_category, sum(n for *_, n in rows))
+
+
+async def set_limit(s: AsyncSession, user_id: int, amount: Decimal | None) -> Decimal | None:
+    """API-10: None removes the limit. A new limit resets this month's warnings."""
+    lim = await repo.get_limit(s, user_id)
+    if amount is None:
+        if lim is not None:
+            await s.delete(lim)
+        return None
+    amount = check_amount(amount)
+    if lim is None:
+        s.add(SpendingLimit(user_id=user_id, amount=amount, currency="EUR"))
+    else:
+        lim.amount, lim.warned_80_month, lim.warned_over_month = amount, None, None
+    await s.flush()
+    return amount
+
+
+async def get_limit(s: AsyncSession, user_id: int) -> Decimal | None:
+    lim = await repo.get_limit(s, user_id)
+    return lim.amount if lim else None
