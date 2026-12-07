@@ -9,6 +9,7 @@ from aiogram.enums import ChatAction, ParseMode
 from aiogram.exceptions import TelegramAPIError, TelegramNotFound, TelegramUnauthorizedError
 from aiogram.types import (
     BotCommand,
+    BufferedInputFile,
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from cik.config import Settings
 from cik.data.db import make_sessionmaker
 from cik.model import ModelClient, from_settings
+from cik.telegram import texts
 from cik.telegram.dialog import Incoming, Reply, handle
 
 NO_TOKEN = (
@@ -34,6 +36,7 @@ COMMANDS = [
     BotCommand(command="ieraksti", description="Pēdējie ieraksti ar numuriem"),
     BotCommand(command="labot", description="Labot ierakstu pēc numura"),
     BotCommand(command="limits", description="Mēneša tēriņu limits"),
+    BotCommand(command="eksports", description="Visi ieraksti CSV failā"),
     BotCommand(command="modelis", description="Google Gemini atļauja"),
     BotCommand(command="help", description="Ko Cik prot un kā rakstīt"),
 ]
@@ -65,6 +68,10 @@ async def _send(bot: Bot, chat_id: int, replies: list[Reply]) -> None:
     """The update is already committed: a failed send is logged, never raised."""
     for reply in replies:
         try:
+            if reply.document is not None:
+                doc = BufferedInputFile(reply.document, texts.EXPORT_FILENAME)
+                await bot.send_document(chat_id, doc, caption=reply.text)
+                continue
             await bot.send_message(chat_id, reply.text, reply_markup=_markup(reply))
         except TelegramAPIError as e:
             log.warning("send_message failed: %s", type(e).__name__)

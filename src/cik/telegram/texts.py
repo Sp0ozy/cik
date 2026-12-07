@@ -53,6 +53,7 @@ HELP = (
     "/ieraksti: pēdējie ieraksti ar numuriem\n"
     "/labot 36: labot ierakstu pēc numura (/labot last: pēdējo)\n"
     "/limits 600: mēneša tēriņu limits (/limits off: noņemt)\n"
+    "/eksports: visi ieraksti CSV failā\n"
     "/modelis: atļaut vai aizliegt Google Gemini minēt kategoriju\n"
     "/help: šis teksts"
 )
@@ -68,6 +69,8 @@ EMPTY_MONTH = (
     "Uzraksti pirmo, piemēram: kafija 3,50"
 )
 NO_ENTRIES = "<b>Vēl nav ierakstu</b>\nUzraksti pirmo, piemēram: kafija 3,50"
+EXPORTED = "<b>Eksports</b>\nVisi tavi ieraksti CSV failā (atveras ar Excel)."
+EXPORT_FILENAME = "cik_ieraksti.csv"
 UNKNOWN_COMMAND = "Tādu komandu nezinu. Komandas: /help"
 DELETE_CANCELLED = "Dzēšana atcelta."
 INTERNAL_ERROR = "<b>Kļūda:</b> kaut kas nogāja greizi. Mēģini vēlreiz."
