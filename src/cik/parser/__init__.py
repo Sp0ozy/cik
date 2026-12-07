@@ -20,6 +20,7 @@ _GROUP_HEAD = re.compile(r"^\d{1,3}$")
 _GROUP_TAIL = re.compile(r"^\d{3}(?:[.,]\d{1,2})?(?:€|eur|eiro)?$")
 _CURRENCY_WORDS = {"€", "eur", "eiro"}
 _STRIP = ".,!?:;\"'„“”()"
+_STRIP_NO_SEP = "!?:;\"'„“”()"
 
 
 def _load_keywords() -> dict[str, str]:
@@ -87,6 +88,9 @@ def _split(text: str) -> tuple[Decimal, list[str]]:
     numbers: list[tuple[str, str]] = []
     words: list[str] = []
     for tok in _tokens(text):
+        if re.match(r"^[-+]?[.,]\d", tok.lstrip(_STRIP_NO_SEP)):
+            # ",50" could be 0,50 or 50: stripping the separator would guess
+            raise errors.amount_ambiguous("parser: leading separator")
         tok = tok.strip(_STRIP)
         m = _NUMBER.match(tok)
         if m and m.group(2)[-1].isdigit():
