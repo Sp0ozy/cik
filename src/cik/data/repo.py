@@ -1,0 +1,101 @@
+"""Data access. Every entry query carries WHERE user_id = :user_id (K3, 3.2.)."""
+
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cik.data.models import AppUser, Entry, ProcessedUpdate, SpendingLimit
+
+
+async def upsert_user(s: AsyncSession, telegram_user_id: int, chat_id: int) -> int:
+    stmt = (
+        insert(AppUser)
+        .values(telegram_user_id=telegram_user_id, chat_id=chat_id)
+        .on_conflict_do_update(index_elements=["telegram_user_id"], set_={"chat_id": chat_id})
+        .returning(AppUser.id)
+    )
+    return (await s.execute(stmt)).scalar_one()
+
+
+async def find_user_id(s: AsyncSession, telegram_user_id: int) -> int | None:
+    stmt = select(AppUser.id).where(AppUser.telegram_user_id == telegram_user_id)
+    return (await s.execute(stmt)).scalar_one_or_none()
+
+
+async def claim_update(s: AsyncSession, update_id: int) -> bool:
+    stmt = (
+        insert(ProcessedUpdate)
+        .values(update_id=update_id)
+        .on_conflict_do_nothing()
+        .returning(ProcessedUpdate.update_id)
+    )
+    return (await s.execute(stmt)).scalar_one_or_none() is not None
+
+
+async def take_entry_no(s: AsyncSession, user_id: int) -> int:
+    stmt = (
+        update(AppUser)
+        .where(AppUser.id == user_id)
+        .values(next_entry_no=AppUser.next_entry_no + 1)
+        .returning(AppUser.next_entry_no - 1)
+    )
+    return (await s.execute(stmt)).scalar_one()
+
+
+async def find_entry(s: AsyncSession, user_id: int, entry_no: int) -> Entry | None:
+    stmt = select(Entry).where(Entry.user_id == user_id, Entry.entry_no == entry_no)
+    return (await s.execute(stmt.with_for_update())).scalar_one_or_none()
+
+
+async def find_entry_by_message(s: AsyncSession, user_id: int, message_id: int) -> Entry | None:
+    stmt = select(Entry).where(Entry.user_id == user_id, Entry.source_message_id == message_id)
+    return (await s.execute(stmt)).scalar_one_or_none()
+
+
+async def last_entry_no(s: AsyncSession, user_id: int) -> int | None:
+    stmt = select(func.max(Entry.entry_no)).where(Entry.user_id == user_id)
+    return (await s.execute(stmt)).scalar_one()
+
+
+async def list_entries(
+    s: AsyncSession, user_id: int, offset: int, limit: int
+) -> tuple[list[Entry], int]:
+    stmt = (
+        select(Entry)
+        .where(Entry.user_id == user_id)
+        .order_by(Entry.entry_no.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    total = select(func.count()).select_from(Entry).where(Entry.user_id == user_id)
+    return list((await s.execute(stmt)).scalars()), (await s.execute(total)).scalar_one()
+
+
+async def month_totals(
+    s: AsyncSession, user_id: int, start: datetime, end: datetime
+) -> list[tuple[str, int | None, Decimal, int]]:
+    """(direction, category_id, sum, count) rows for entries in [start, end)."""
+    stmt = (
+        select(Entry.direction, Entry.category_id, func.sum(Entry.amount), func.count())
+        .where(Entry.user_id == user_id, Entry.occurred_at >= start, Entry.occurred_at < end)
+        .group_by(Entry.direction, Entry.category_id)
+    )
+    return [(d, c, total, n) for d, c, total, n in (await s.execute(stmt)).all()]
+
+
+async def month_expenses(s: AsyncSession, user_id: int, start: datetime, end: datetime) -> Decimal:
+    stmt = select(func.coalesce(func.sum(Entry.amount), 0)).where(
+        Entry.user_id == user_id,
+        Entry.direction == "expense",
+        Entry.occurred_at >= start,
+        Entry.occurred_at < end,
+    )
+    return Decimal((await s.execute(stmt)).scalar_one())
+
+
+async def get_limit(s: AsyncSession, user_id: int) -> SpendingLimit | None:
+    stmt = select(SpendingLimit).where(SpendingLimit.user_id == user_id).with_for_update()
+    return (await s.execute(stmt)).scalar_one_or_none()
