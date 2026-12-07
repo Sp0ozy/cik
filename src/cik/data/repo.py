@@ -25,6 +25,10 @@ async def find_user_id(s: AsyncSession, telegram_user_id: int) -> int | None:
     return (await s.execute(stmt)).scalar_one_or_none()
 
 
+async def get_user(s: AsyncSession, user_id: int) -> AppUser | None:
+    return await s.get(AppUser, user_id, with_for_update=True)
+
+
 async def claim_update(s: AsyncSession, update_id: int) -> bool:
     stmt = (
         insert(ProcessedUpdate)
