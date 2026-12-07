@@ -9,6 +9,7 @@ from cik.parser import (
     Choice,
     learnable_words,
     match_category,
+    name_key,
     normalize,
     parse_amount,
     parse_message,
@@ -231,3 +232,8 @@ def test_sign_wins_and_mixed_keywords_stay_expense(text: str, kind: str) -> None
 
 def test_only_words_with_three_letters_are_learned() -> None:
     assert learnable_words("--- 123x ab1c a-b abc-- x.y 5") == ["abc--"]
+
+
+def test_name_key_ignores_case_diacritics_punctuation_and_spaces() -> None:
+    assert name_key("  Suņu-FRIZIERIS!! ") == name_key("sunu frizieris") == "sunu frizieris"
+    assert name_key("Dental!") == "dental" and name_key("!!!") == ""

@@ -33,6 +33,7 @@ from cik.parser import (
     check_amount,
     learnable_words,
     match_category,
+    name_key,
     parse_amount,
     parse_message,
     suggest,
@@ -377,14 +378,14 @@ async def set_category_by_name(
     s: AsyncSession, user_id: int, ref: EntryRef, text: str
 ) -> EditResult:
     """The category question answered by typing: an existing category of the entry's kind
-    (name or keyword, ignoring case and diacritics), else a new own category with that name."""
+    (same name_key, or a keyword), else a new own category with that name."""
     entry = await _resolve(s, user_id, ref)
     cats = await _categories(s, user_id)
     chosen = match_category(text, _of_kind(cats, entry.direction))
     if chosen is not None:
         return await edit_entry(s, user_id, ref, category_id=chosen.id)
     name = " ".join(text.split())
-    if not name or len(name) > MAX_NAME:
+    if not name_key(name) or len(name) > MAX_NAME:
         raise errors.category_name_invalid(MAX_NAME)
     if sum(c.code is None for c in cats.values()) >= MAX_OWN_CATEGORIES:
         raise errors.too_many_categories(MAX_OWN_CATEGORIES)

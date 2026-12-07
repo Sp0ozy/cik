@@ -190,3 +190,19 @@ async def test_one_word_learns_an_expense_and_an_income_category(sm: SM) -> None
     assert await last_entry(sm) == ("Auto", "expense", "user")
     await say(sm, "acme +5")
     assert await last_entry(sm) == ("Blakusdarbs", "income", "user")
+
+
+async def test_typing_an_own_name_again_reuses_it(sm: SM) -> None:
+    await started(sm)
+    for amount, typed in [("5", "Dental!"), ("6", "Dental!"), ("7", "  dental ")]:
+        await say(sm, f"qqq{amount} {amount}")
+        assert "Cits → Dental!" in (await say(sm, typed)).text
+    async with transaction(sm) as s:
+        own = select(Category.name_lv).where(Category.user_id.is_not(None))
+        assert (await s.execute(own)).scalars().all() == ["Dental!"]
+
+
+async def test_punctuation_only_is_not_a_name(sm: SM) -> None:
+    await started(sm)
+    await say(sm, "qqq 5")
+    assert "no 1 līdz 30 zīmēm" in (await say(sm, "!!!")).text

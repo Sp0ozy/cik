@@ -138,11 +138,18 @@ def parse_amount(text: str) -> Decimal:
 def match_category(text: str, choices: list[Choice]) -> Choice | None:
     """The category typed as text: its name or one of its keywords, ignoring case and
     diacritics ("restorans" -> Restorāni)."""
-    typed = normalize(" ".join(text.strip(_STRIP).split()))
-    named = next((c for c in choices if normalize(c.name) == typed), None)
+    key = name_key(text)
+    named = next((c for c in choices if name_key(c.name) == key), None)
     if named is not None:
         return named
+    typed = normalize(" ".join(text.strip(_STRIP).split()))
     return next((c for c in choices if c.code and KEYWORDS[c.kind].get(typed) == c.code), None)
+
+
+def name_key(name: str) -> str:
+    """What makes two category names the same: no case, diacritics, punctuation or extra
+    spaces ("Dental!" = "dental")."""
+    return " ".join(re.sub(r"[^\w\s]|_", " ", normalize(name)).split())
 
 
 def parse_message(text: str) -> Parsed:
