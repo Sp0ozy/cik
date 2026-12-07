@@ -63,6 +63,11 @@ async def find_entry(s: AsyncSession, user_id: int, entry_no: int) -> Entry | No
     return (await s.execute(stmt.with_for_update())).scalar_one_or_none()
 
 
+async def find_entry_by_id(s: AsyncSession, user_id: int, entry_id: int) -> Entry | None:
+    stmt = select(Entry).where(Entry.user_id == user_id, Entry.id == entry_id)
+    return (await s.execute(stmt.with_for_update())).scalar_one_or_none()
+
+
 async def find_entry_by_message(s: AsyncSession, user_id: int, message_id: int) -> Entry | None:
     stmt = select(Entry).where(Entry.user_id == user_id, Entry.source_message_id == message_id)
     return (await s.execute(stmt)).scalar_one_or_none()
