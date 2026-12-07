@@ -32,12 +32,12 @@ async def test_core_flow_texts(sm: SM) -> None:
     assert saved.buttons == [[("Labot", "edit:1"), ("Dzēst", "del:1")]]
 
     income = (await handle(sm, msg("alga 1200")))[0]
-    assert "Ienākums +1 200,00 EUR\nalga" in income.text
+    assert "Ienākums +1 200,00 EUR\nAlga" in income.text
 
-    asked = (await handle(sm, msg("dāvana 15")))[0]
+    asked = (await handle(sm, msg("madamei 15")))[0]
     assert "Cits · šodien" in asked.text and "Kurai kategorijai" in asked.text
     assert asked.buttons[-1] == [("Atstāt „Cits”", "keep:3")]
-    changed = (await handle(sm, press("cat:3:izklaide")))[0]
+    changed = (await handle(sm, press("cat:3:4")))[0]
     assert "Cits → Izklaide" in changed.text
 
     summary = (await handle(sm, msg("/kopsavilkums")))[0].text

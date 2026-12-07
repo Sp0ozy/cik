@@ -25,7 +25,7 @@ async def say(sm: SM, tg_id: int, text: str) -> str:
 
 
 async def fill(sm: SM, tg_id: int) -> None:
-    for text in ["/start", "/limits 600", "kafija 3,50", "dāvana 15", "/labot 1 3"]:
+    for text in ["/start", "/limits 600", "kafija 3,50", "madamei 15", "/labot 1 3"]:
         await say(sm, tg_id, text)
 
 
@@ -63,10 +63,10 @@ async def test_confirmed_deletion_removes_only_that_user(sm: SM, word: str) -> N
     assert "Vispirms nospied /start" in await say(sm, A, "/dzest_visu")
 
 
-@pytest.mark.parametrize("stale", ["del:1", "delok:1", "edit:1", "cat:1:izklaide"])
+@pytest.mark.parametrize("stale", ["del:1", "delok:1", "edit:1", "cat:1:1"])
 async def test_stale_button_after_reregistering_hits_nothing(sm: SM, stale: str) -> None:
     await say(sm, A, "/start")
-    old = (await handle(sm, msg(A, "dāvana 5")))[0]
+    old = (await handle(sm, msg(A, "madamei 5")))[0]
     assert ("Atstāt „Cits”", "keep:1") in old.buttons[-1]
     await say(sm, A, "/dzest_visu")
     await say(sm, A, "DZĒST")

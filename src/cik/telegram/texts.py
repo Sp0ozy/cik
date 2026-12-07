@@ -4,7 +4,6 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from html import escape
 
-from cik.categories import CATEGORIES
 from cik.config import RIGA
 from cik.errors import CikError
 from cik.service import EditResult, EntryView, LimitWarning, Summary
@@ -116,9 +115,13 @@ def _word(v: EntryView) -> str:
 
 
 def _label(v: EntryView) -> str:
-    if v.category:
-        return CATEGORIES[v.category]
-    return escape(v.source) if v.source else "bez avota"
+    return escape(v.category)
+
+
+def _totals(title: str, rows: list[tuple[str, Decimal]], direction: str) -> list[str]:
+    if not rows:
+        return []
+    return [f"<b>{title}</b>", *(f"{escape(n)}: {money(t, direction)}" for n, t in rows)]
 
 
 def head(v: EntryView) -> str:
@@ -186,9 +189,8 @@ def summary(s: Summary, now: datetime) -> str:
         f"Izdevumi: {money(s.expense, 'expense')}",
         f"Starpība: {money(abs(diff), 'income' if diff >= 0 else 'expense')}",
     ]
-    if s.by_category:
-        lines.append("<b>Izdevumi pa kategorijām</b>")
-        lines += [f"{CATEGORIES[c]}: {money(total, 'expense')}" for c, total in s.by_category]
+    lines += _totals("Ienākumi pa kategorijām", s.income_by_category, "income")
+    lines += _totals("Izdevumi pa kategorijām", s.by_category, "expense")
     lines.append(f"Ieraksti: {s.count} · saraksts: /ieraksti")
     return "\n".join(lines)
 
@@ -204,9 +206,8 @@ def weekly(s: Summary) -> str:
         f"Izdevumi: {money(s.expense, 'expense')}",
         f"Starpība: {money(abs(diff), 'income' if diff >= 0 else 'expense')}",
     ]
-    if s.by_category:
-        lines.append("<b>Visvairāk iztērēts</b>")
-        lines += [f"{CATEGORIES[c]}: {money(total, 'expense')}" for c, total in s.by_category[:3]]
+    lines += _totals("Lielākie ienākumi", s.income_by_category[:3], "income")
+    lines += _totals("Visvairāk iztērēts", s.by_category[:3], "expense")
     lines.append("Sīkāk: /kopsavilkums")
     return "\n".join(lines)
 

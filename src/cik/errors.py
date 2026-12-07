@@ -68,9 +68,8 @@ def category_unknown() -> CikError:
     return CikError(
         "CATEGORY_UNKNOWN",
         400,
-        "Tādas kategorijas nav. Kategorijas: pārtika, kafija, transports, izklaide, "
-        "mājoklis, veselība, cits.",
-        "category: not in closed list or entry is income",
+        "Tādas kategorijas nav.",
+        "category: not the user's, or of the other kind",
         "category_code",
     )
 

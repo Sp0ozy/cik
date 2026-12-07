@@ -1,25 +1,102 @@
 # Keyword dictionary (K3, 2.1.): changed by pull request, checked by tests/test_parser.py.
-# Lowercase words, matched exactly, so each needed word form is written out.
-# [expense] keys are category codes from cik/categories.py.
-
-[income]
-words = [
-    "alga", "algu", "avanss", "prēmija", "prēmiju", "dzeramnauda", "dzeramnaudu",
-    "honorārs", "honorāru", "stipendija", "stipendiju", "pabalsts", "ienākums",
-    "ienākumi", "atmaksa", "pārdevu",
-]
+# Keys are category codes from cik/categories.py, one table per kind.
+# Matching ignores case and diacritics ("aptiekā" = "aptieka"), so write each form once.
+# A word can be in both kinds: without "+" it is an expense, with "+" an income.
 
 [expense]
 partika = [
-    "pārtika", "pārtikai", "veikals", "veikalā", "maize", "maizi", "piens", "pienu",
-    "produkti", "pusdienas", "vakariņas", "brokastis", "ēdiens", "rimi", "maxima", "lidl",
+    "pārtika", "pārtikai", "veikals", "veikalā", "lielveikals", "maize", "maizi", "piens",
+    "pienu", "produkti", "produktiem", "gaļa", "gaļu", "dārzeņi", "augļi", "iepirkumi",
+    "rimi", "maxima", "lidl", "elvi", "mego", "aibe", "citro",
 ]
-kafija = ["kafija", "kafiju", "kafejnīca", "kafejnīcā", "tēja", "tēju", "kapučīno", "latte"]
+kafija = ["kafija", "kafiju", "kafijai", "tēja", "tēju", "kapučīno", "latte", "espresso"]
+restorani = [
+    "restorāns", "restorānā", "restorāni", "kafejnīca", "bistro", "pica", "picu",
+    "picērija", "suši", "burgers", "kebabs", "pusdienas", "vakariņas", "brokastis", "ēdiens",
+    "wolt", "mcdonalds", "hesburger",
+]
 transports = [
-    "transports", "transportam", "taksis", "taksi", "bolt", "degviela", "degvielu",
-    "benzīns", "autobuss", "tramvajs", "trolejbuss", "vilciens", "e-talons", "stāvvieta",
+    "transports", "transportam", "taksis", "taksi", "bolt", "uber", "autobuss", "tramvajs",
+    "trolejbuss", "vilciens", "e-talons", "biļete", "biļetes",
 ]
-izklaide = ["izklaide", "izklaidei", "kino", "teātris", "koncerts", "bārs", "alus", "netflix", "spotify"]
-majoklis = ["mājoklis", "mājoklim", "īre", "īri", "komunālie", "elektrība", "apkure", "internets"]
-veseliba = ["veselība", "veselībai", "aptieka", "aptiekā", "zāles", "ārsts", "zobārsts", "sports"]
+degviela = [
+    "degviela", "degvielu", "benzīns", "benzīnu", "dīzelis", "dīzeli", "uzpilde", "neste",
+    "circle", "viada", "virši",
+]
+auto = [
+    "auto", "mašīna", "mašīnai", "autoserviss", "riepas", "eļļa", "octa", "kasko",
+    "stāvvieta", "stāvvietu", "autostāvvieta", "mazgātava",
+]
+majoklis = [
+    "mājoklis", "mājoklim", "īre", "īri", "īrei", "dzīvoklis", "dzīvoklim", "hipotēka",
+    "apsaimniekošana",
+]
+komunalie = [
+    "komunālie", "elektrība", "elektrību", "apkure", "apkuri", "ūdens", "gāze", "gāzi",
+    "atkritumi", "latvenergo",
+]
+sakari = ["sakari", "internets", "internetu", "mobilais", "tele2", "lmt", "bite", "tet"]
+veseliba = [
+    "veselība", "veselībai", "ārsts", "ārstam", "zobārsts", "zobārstam", "analīzes",
+    "slimnīca", "poliklīnika", "brilles", "lēcas",
+]
+aptieka = ["aptieka", "zāles", "zālēm", "vitamīni", "benu", "euroaptieka"]
+skaistums = [
+    "frizieris", "friziere", "frizētava", "manikīrs", "kosmētika", "kosmētiķe",
+    "skaistumkopšana", "šampūns", "smaržas", "drogas",
+]
+apgerbs = [
+    "apģērbs", "apģērbi", "drēbes", "apavi", "kurpes", "zābaki", "bikses", "krekls", "jaka",
+    "kleita", "zeķes", "džinsi",
+]
+majsaimnieciba = [
+    "mājsaimniecība", "sadzīves", "trauki", "mēbeles", "ikea", "jysk", "depo", "remonts",
+    "instrumenti",
+]
+elektronika = [
+    "elektronika", "dators", "klēpjdators", "telefons", "austiņas", "lādētājs", "televizors",
+    "planšete", "euronics",
+]
+izklaide = [
+    "izklaide", "izklaidei", "kino", "teātris", "teātri", "koncerts", "koncertu", "bārs",
+    "bārā", "alus", "vīns", "ballīte", "spēle", "spēles", "steam", "muzejs", "festivāls",
+]
+sports = [
+    "sports", "sportam", "sporta", "trenažieri", "trenažieru", "baseins", "fitness",
+    "treniņš", "treniņi", "joga",
+]
+celojumi = [
+    "ceļojums", "ceļojumi", "ceļojumam", "lidojums", "aviobiļete", "viesnīca", "hotelis",
+    "airbnb", "booking", "airbaltic", "ryanair", "atvaļinājums",
+]
+izglitiba = [
+    "izglītība", "kursi", "kursiem", "mācības", "grāmata", "grāmatas", "grāmatu", "studijas",
+    "universitāte", "skola",
+]
+davanas = ["dāvana", "dāvanas", "dāvanu", "dāvanai", "ziedi", "puķes", "apsveikums"]
+majdzivnieki = [
+    "mājdzīvnieki", "suns", "sunim", "kaķis", "kaķim", "barība", "veterinārs", "zoomarkets",
+]
+berni = ["bērni", "bērnam", "bērniem", "bērnudārzs", "rotaļlietas", "autiņbiksītes"]
+abonementi = [
+    "abonements", "abonementi", "netflix", "spotify", "youtube", "disney", "hbo", "icloud",
+    "chatgpt", "patreon",
+]
+nodokli = ["nodoklis", "nodokļi", "nodeva", "sods", "komisija", "vid"]
+ziedojumi = ["ziedojums", "ziedojumi", "ziedoju", "labdarība"]
 cits = ["cits", "citi"]
+
+[income]
+alga = ["alga", "algu", "algas", "avanss"]
+premija = ["prēmija", "prēmiju", "bonuss", "dzeramnauda", "dzeramnaudu"]
+pardosana = ["pārdošana", "pārdevu", "pārdots", "pārdota", "pārdeva"]
+davana = ["dāvana", "dāvinājums"]
+atmaksa = ["atmaksa", "atmaksu", "kompensācija", "atdeva"]
+investicijas = [
+    "procenti", "dividendes", "dividende", "investīcijas", "akcijas", "depozīts", "krājkonts",
+]
+stipendija = ["stipendija", "stipendiju"]
+pabalsts = ["pabalsts", "pabalstu", "pensija", "pensiju"]
+ires_ienakumi = ["īrnieks", "īrnieka", "izīrēju", "izīrēšana"]
+blakusdarbs = ["blakusdarbs", "haltūra", "honorārs", "honorāru", "frīlanss"]
+cits = ["cits", "ienākums", "ienākumi"]

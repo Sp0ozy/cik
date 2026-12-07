@@ -22,7 +22,7 @@ async def test_csv_has_every_entry_for_latvian_excel(sm: SM) -> None:
     a, b = await user(sm, 100), await user(sm, 200)
     await add(sm, a, "veikals 1 234,50")
     await add(sm, a, "alga 900", at=datetime(2026, 7, 1, 21, 30, tzinfo=UTC))
-    await add(sm, a, "dāvana 15")
+    await add(sm, a, "madamei 15")
     await add(sm, b, "kafija 9")
 
     data = await export(sm, a)
@@ -31,7 +31,7 @@ async def test_csv_has_every_entry_for_latvian_excel(sm: SM) -> None:
     assert rows == [
         ["nr", "datums", "virziens", "summa", "valūta", "kategorija", "avots"],
         ["1", NOW.strftime("%Y-%m-%d %H:%M"), "izdevums", "1234,50", "EUR", "Pārtika", ""],
-        ["2", "2026-07-02 00:30", "ienākums", "900,00", "EUR", "", "alga"],
+        ["2", "2026-07-02 00:30", "ienākums", "900,00", "EUR", "Alga", "alga"],
         ["3", NOW.strftime("%Y-%m-%d %H:%M"), "izdevums", "15,00", "EUR", "Cits", ""],
     ]
 

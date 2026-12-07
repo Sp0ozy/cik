@@ -7,7 +7,7 @@ and the internal user_id taken from a verified update, never from message text.
 import calendar
 import csv
 import io
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Literal
@@ -15,7 +15,7 @@ from typing import Any, Literal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cik import errors
-from cik.categories import CATEGORIES, CATEGORY_CODES, CATEGORY_IDS
+from cik.categories import EXPENSE, INCOME, OTHER
 from cik.config import RIGA
 from cik.data import repo
 from cik.data.models import (
@@ -27,7 +27,7 @@ from cik.data.models import (
     SpendingLimit,
 )
 from cik.model import ModelClient, guess_category
-from cik.parser import category_from_text, check_amount, parse_amount, parse_message
+from cik.parser import Choice, check_amount, match_category, parse_amount, parse_message
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,7 @@ class EntryView:
     direction: str
     amount: Decimal
     currency: str
-    category: str | None
+    category: str  # display name
     source: str | None
     occurred_at: datetime
     id: int
@@ -70,6 +70,7 @@ class AddResult:
     needs_category: bool
     limit_warning: LimitWarning | None
     duplicate: bool
+    suggestions: list[Choice] = field(default_factory=list)  # when needs_category
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,8 @@ class Summary:
     month: date  # first day of the period: the month, or the Monday for a weekly summary
     income: Decimal
     expense: Decimal
-    by_category: list[tuple[str, Decimal]]
+    by_category: list[tuple[str, Decimal]]  # expenses by category name, largest first
+    income_by_category: list[tuple[str, Decimal]]
     count: int
 
     @property
@@ -106,10 +108,23 @@ def month_bounds(month: date) -> tuple[datetime, datetime]:
     return datetime.combine(month, time(), RIGA), datetime.combine(nxt, time(), RIGA)
 
 
-def _view(e: Entry) -> EntryView:
-    category = CATEGORY_CODES[e.category_id] if e.category_id else None
+Categories = dict[int, Choice]
+
+
+async def _categories(s: AsyncSession, user_id: int) -> Categories:
+    """Built-in categories of both kinds and the user's own, by id."""
+    rows = await repo.categories(s, user_id)
+    return {c.id: Choice(c.id, c.kind, c.code, c.name_lv) for c in rows}
+
+
+def _builtin(cats: Categories, kind: str, code: str) -> Choice:
+    return next(c for c in cats.values() if (c.kind, c.code) == (kind, code))
+
+
+def _view(e: Entry, cats: Categories) -> EntryView:
+    name = cats[e.category_id].name
     return EntryView(
-        e.entry_no, e.direction, e.amount, e.currency, category, e.source, e.occurred_at, e.id
+        e.entry_no, e.direction, e.amount, e.currency, name, e.source, e.occurred_at, e.id
     )
 
 
@@ -169,7 +184,7 @@ async def _model_category(
     # shortcut: the call runs inside the update's transaction and holds a connection for up
     # to 5 s; move it out of the transaction if the connection pool ever runs short.
     code = await guess_category(model, text)
-    return None if code == "cits" else code
+    return None if code == OTHER else code
 
 
 async def delete_account(s: AsyncSession, user_id: int) -> None:
@@ -217,25 +232,26 @@ async def add_entry(
     """API-04. A repeated source_message_id returns the existing entry.
 
     An expense without a known category goes to the model (if any); on any model failure it
-    is saved as "cits" and the user is asked (NFR-02).
+    is saved as "cits" of its kind and the user is asked (NFR-02).
     """
+    cats = await _categories(s, user_id)
     existing = await repo.find_entry_by_message(s, user_id, source_message_id)
     if existing is not None:
-        return AddResult(_view(existing), False, None, True)
+        return AddResult(_view(existing, cats), False, None, True)
     parsed = parse_message(text)
-    expense = parsed.direction == "expense"
+    kind = parsed.direction
     entry_no = await repo.take_entry_no(s, user_id)
-    category, parsed_by = parsed.category, "parser"
-    if expense and category is None and model is not None:
-        category = await _model_category(s, user_id, text, model)
-        parsed_by = "model" if category else "parser"
+    code, parsed_by = parsed.category, "parser"
+    if kind == EXPENSE and code is None and model is not None:
+        code = await _model_category(s, user_id, text, model)
+        parsed_by = "model" if code else "parser"
     entry = Entry(
         user_id=user_id,
         entry_no=entry_no,
-        direction=parsed.direction,
+        direction=kind,
         amount=parsed.amount,
         currency="EUR",
-        category_id=CATEGORY_IDS[category or "cits"] if expense else None,
+        category_id=_builtin(cats, kind, code or OTHER).id,
         source=parsed.source,
         occurred_at=occurred_at,
         source_message_id=source_message_id,
@@ -243,10 +259,13 @@ async def add_entry(
     )
     s.add(entry)
     await s.flush()
-    if expense and parsed.category is None:
+    if parsed.category is None:
         s.add(RawMessage(entry_id=entry.id, text=text))
-    warning = await _check_limit(s, user_id, occurred_at) if expense else None
-    return AddResult(_view(entry), expense and category is None, warning, False)
+    warning = await _check_limit(s, user_id, occurred_at) if kind == EXPENSE else None
+    if code is not None:
+        return AddResult(_view(entry, cats), False, warning, False)
+    options = [c for c in cats.values() if c.kind == kind and c.code != OTHER]
+    return AddResult(_view(entry, cats), True, warning, False, options[:6])
 
 
 async def _resolve(s: AsyncSession, user_id: int, ref: EntryRef) -> Entry:
@@ -261,7 +280,8 @@ async def _resolve(s: AsyncSession, user_id: int, ref: EntryRef) -> Entry:
 
 
 async def get_entry(s: AsyncSession, user_id: int, ref: EntryRef) -> EntryView:
-    return _view(await _resolve(s, user_id, ref))
+    entry = await _resolve(s, user_id, ref)
+    return _view(entry, await _categories(s, user_id))
 
 
 async def edit_entry(
@@ -269,18 +289,23 @@ async def edit_entry(
     user_id: int,
     ref: EntryRef,
     amount: Decimal | None = None,
-    category_code: str | None = None,
+    category_id: int | None = None,
 ) -> EditResult:
-    """API-06 (and API-05 set_category). Writes entry_change in the same transaction."""
+    """API-06 (and API-05 set_category). Writes entry_change in the same transaction.
+
+    The category must be a built-in or the user's own one of the entry's kind.
+    """
     entry = await _resolve(s, user_id, ref)
-    old = _view(entry)
+    cats = await _categories(s, user_id)
+    old = _view(entry, cats)
     if amount is not None:
         entry.amount = check_amount(amount)
-    if category_code is not None:
-        if category_code not in CATEGORIES or entry.direction == "income":
+    if category_id is not None:
+        chosen = cats.get(category_id)
+        if chosen is None or chosen.kind != entry.direction:
             raise errors.category_unknown()
-        entry.category_id = CATEGORY_IDS[category_code]
-    new = _view(entry)
+        entry.category_id = chosen.id
+    new = _view(entry, cats)
     if new == old:
         raise errors.nothing_to_change()
     entry.updated_at = datetime.now(UTC)
@@ -295,35 +320,39 @@ async def edit_entry(
     )
     await s.flush()
     warning = None
-    if entry.direction == "expense" and new.amount != old.amount:
+    if entry.direction == EXPENSE and new.amount != old.amount:
         warning = await _check_limit(s, user_id, entry.occurred_at)
     return EditResult(old, new, warning)
 
 
-async def set_category(s: AsyncSession, user_id: int, ref: EntryRef, code: str) -> EditResult:
+async def set_category(
+    s: AsyncSession, user_id: int, ref: EntryRef, category_id: int
+) -> EditResult:
     """API-05: answer to the category question (S-05)."""
-    return await edit_entry(s, user_id, ref, category_code=code)
+    return await edit_entry(s, user_id, ref, category_id=category_id)
 
 
 async def edit_entry_from_text(
     s: AsyncSession, user_id: int, ref: EntryRef, text: str
 ) -> EditResult:
-    """A typed new value: an amount ("3,00") or a category ("transports")."""
+    """A typed new value: an amount ("3,00") or a category name or keyword ("transports")."""
     try:
         return await edit_entry(s, user_id, ref, amount=parse_amount(text))
     except errors.CikError as e:
         if e.code != "AMOUNT_NOT_FOUND":
             raise
-    code = category_from_text(text)
-    if code is None:
+    entry = await _resolve(s, user_id, ref)
+    cats = await _categories(s, user_id)
+    chosen = match_category(text, [c for c in cats.values() if c.kind == entry.direction])
+    if chosen is None:
         raise errors.nothing_to_change()
-    return await edit_entry(s, user_id, ref, category_code=code)
+    return await edit_entry(s, user_id, ref, category_id=chosen.id)
 
 
 async def delete_entry(s: AsyncSession, user_id: int, ref: EntryRef) -> EntryView:
     """API-07. The entry_change row keeps the old values."""
     entry = await _resolve(s, user_id, ref)
-    old = _view(entry)
+    old = _view(entry, await _categories(s, user_id))
     s.add(
         EntryChange(
             user_id=user_id,
@@ -341,24 +370,30 @@ async def delete_entry(s: AsyncSession, user_id: int, ref: EntryRef) -> EntryVie
 async def list_entries(s: AsyncSession, user_id: int, page: int = 1) -> tuple[list[EntryView], int]:
     """API-08: newest first, PAGE_SIZE per page; returns (entries, total count)."""
     rows, total = await repo.list_entries(s, user_id, (max(page, 1) - 1) * PAGE_SIZE, PAGE_SIZE)
-    return [_view(e) for e in rows], total
+    cats = await _categories(s, user_id)
+    return [_view(e, cats) for e in rows], total
 
 
 async def get_summary(s: AsyncSession, user_id: int, month: date) -> Summary | None:
     """API-09: None when the month has no entries (empty state)."""
     rows = await repo.month_totals(s, user_id, *month_bounds(month))
-    return _summarize(month, rows) if rows else None
+    return _summarize(month, rows, await _categories(s, user_id)) if rows else None
 
 
-def _summarize(start: date, rows: list[tuple[str, int | None, Decimal, int]]) -> Summary:
-    income = sum((total for d, _, total, _ in rows if d == "income"), Decimal(0))
-    by_category = sorted(
-        ((CATEGORY_CODES[c], total) for d, c, total, _ in rows if d == "expense" and c),
-        key=lambda item: item[1],
-        reverse=True,
+def _summarize(start: date, rows: list[tuple[str, int, Decimal, int]], cats: Categories) -> Summary:
+    def by_category(kind: str) -> list[tuple[str, Decimal]]:
+        totals = [(cats[c].name, total) for d, c, total, _ in rows if d == kind]
+        return sorted(totals, key=lambda item: item[1], reverse=True)
+
+    expense, income = by_category(EXPENSE), by_category(INCOME)
+    return Summary(
+        start,
+        sum((total for _, total in income), Decimal(0)),
+        sum((total for _, total in expense), Decimal(0)),
+        expense,
+        income,
+        sum(n for *_, n in rows),
     )
-    expense = sum((total for _, total in by_category), Decimal(0))
-    return Summary(start, income, expense, by_category, sum(n for *_, n in rows))
 
 
 async def export_csv(s: AsyncSession, user_id: int) -> bytes | None:
@@ -369,6 +404,7 @@ async def export_csv(s: AsyncSession, user_id: int) -> bytes | None:
     entries = await repo.all_entries(s, user_id)
     if not entries:
         return None
+    cats = await _categories(s, user_id)
     out = io.StringIO()
     writer = csv.writer(out, delimiter=";")
     writer.writerow(["nr", "datums", "virziens", "summa", "valūta", "kategorija", "avots"])
@@ -380,7 +416,7 @@ async def export_csv(s: AsyncSession, user_id: int) -> bytes | None:
                 _cell("izdevums" if e.direction == "expense" else "ienākums"),
                 str(e.amount).replace(".", ","),
                 _cell(e.currency),
-                _cell(CATEGORIES[CATEGORY_CODES[e.category_id]] if e.category_id else ""),
+                _cell(cats[e.category_id].name),
                 _cell(e.source or ""),
             ]
         )
@@ -483,4 +519,6 @@ async def weekly_summary(
         return None
     start, end = last_week(now)
     rows = await repo.month_totals(s, user_id, start, end)
-    return (user.chat_id, _summarize(start.date(), rows)) if rows else None
+    if not rows:
+        return None
+    return user.chat_id, _summarize(start.date(), rows, await _categories(s, user_id))

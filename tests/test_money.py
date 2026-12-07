@@ -28,7 +28,7 @@ async def summary(sm: SM, user_id: int, month: date = DEC) -> service.Summary | 
 
 async def test_summary_sums_by_direction_and_category(sm: SM) -> None:
     uid = await user(sm, 100)
-    for text in ["kafija 3,50", "kafija 1,20", "veikals 73,60", "dāvana 10", "alga 1 200"]:
+    for text in ["kafija 3,50", "kafija 1,20", "veikals 73,60", "madamei 10", "alga 1 200"]:
         await add(sm, uid, text)
     result = await summary(sm, uid)
     assert result is not None
@@ -36,10 +36,11 @@ async def test_summary_sums_by_direction_and_category(sm: SM) -> None:
     assert result.expense == Decimal("88.30")
     assert result.difference == Decimal("1111.70")
     assert result.by_category == [
-        ("partika", Decimal("73.60")),
-        ("cits", Decimal("10.00")),
-        ("kafija", Decimal("4.70")),
+        ("Pārtika", Decimal("73.60")),
+        ("Cits", Decimal("10.00")),
+        ("Kafija", Decimal("4.70")),
     ]
+    assert result.income_by_category == [("Alga", Decimal("1200.00"))]
     assert result.count == 5
     assert all(type(v) is Decimal for v in (result.income, result.expense))
 
@@ -133,7 +134,7 @@ async def test_edit_and_delete_write_entry_change(sm: SM) -> None:
     assert (result.old.amount, result.new.amount) == (Decimal("3.50"), Decimal("3.00"))
     async with transaction(sm) as s:
         result = await service.edit_entry_from_text(s, uid, 1, "transports")
-    assert (result.old.category, result.new.category) == ("kafija", "transports")
+    assert (result.old.category, result.new.category) == ("Kafija", "Transports")
     async with transaction(sm) as s:
         await service.delete_entry(s, uid, 1)
     async with transaction(sm) as s:

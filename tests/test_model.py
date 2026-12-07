@@ -52,7 +52,7 @@ async def parsed_by(sm: SM, uid: int, entry_no: int) -> str:
 async def test_model_picks_the_category(sm: SM) -> None:
     uid, fake = await consenting_user(sm), FakeModel()
     r = await add(sm, uid, UNKNOWN, model=fake)
-    assert (r.entry.category, r.needs_category) == ("izklaide", False)
+    assert (r.entry.category, r.needs_category) == ("Izklaide", False)
     assert await parsed_by(sm, uid, 1) == "model"
     assert fake.calls == [UNKNOWN]
 
@@ -76,7 +76,7 @@ async def test_only_200_characters_are_sent(sm: SM) -> None:
 async def test_invalid_or_cits_answer_falls_back(sm: SM, answer: str) -> None:
     uid = await consenting_user(sm)
     r = await add(sm, uid, UNKNOWN, model=FakeModel(answer))
-    assert (r.entry.category, r.needs_category) == ("cits", True)
+    assert (r.entry.category, r.needs_category) == ("Cits", True)
     assert await parsed_by(sm, uid, 1) == "parser"
 
 
@@ -87,7 +87,7 @@ async def test_timeout_falls_back_and_logs_no_text(
     uid = await consenting_user(sm)
     with caplog.at_level(logging.DEBUG):
         r = await add(sm, uid, UNKNOWN, model=FakeModel(delay=1))
-    assert (r.entry.category, r.needs_category) == ("cits", True)
+    assert (r.entry.category, r.needs_category) == ("Cits", True)
     assert "TimeoutError" in caplog.text
     assert "boulings" not in caplog.text and "izklaide" not in caplog.text
 

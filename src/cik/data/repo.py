@@ -6,12 +6,12 @@ The exceptions are the scheduled-job queries at the end, which are never driven 
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import delete, exists, func, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from cik.data.models import AppUser, Entry, ProcessedUpdate, SpendingLimit
+from cik.data.models import AppUser, Category, Entry, ProcessedUpdate, SpendingLimit
 
 
 async def upsert_user(s: AsyncSession, telegram_user_id: int, chat_id: int) -> int:
@@ -46,6 +46,16 @@ async def claim_update(s: AsyncSession, update_id: int) -> bool:
         .returning(ProcessedUpdate.update_id)
     )
     return (await s.execute(stmt)).scalar_one_or_none() is not None
+
+
+async def categories(s: AsyncSession, user_id: int) -> list[Category]:
+    """Built-in categories and the user's own, own first."""
+    stmt = (
+        select(Category)
+        .where(or_(Category.user_id.is_(None), Category.user_id == user_id))
+        .order_by(Category.user_id.nulls_last(), Category.id)
+    )
+    return list((await s.execute(stmt)).scalars())
 
 
 async def take_entry_no(s: AsyncSession, user_id: int) -> int:
@@ -99,7 +109,7 @@ async def all_entries(s: AsyncSession, user_id: int) -> list[Entry]:
 
 async def month_totals(
     s: AsyncSession, user_id: int, start: datetime, end: datetime
-) -> list[tuple[str, int | None, Decimal, int]]:
+) -> list[tuple[str, int, Decimal, int]]:
     """(direction, category_id, sum, count) rows for entries in [start, end)."""
     stmt = (
         select(Entry.direction, Entry.category_id, func.sum(Entry.amount), func.count())
