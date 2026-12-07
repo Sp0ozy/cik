@@ -172,7 +172,13 @@ async def _route(s: AsyncSession, inc: Incoming, ctx: _Ctx) -> list[Reply]:
 
     if pending is not None:
         ctx.op = "edit_entry"
-        return _edited(await service.edit_entry_from_text(s, uid, pending, text), now)
+        try:
+            return _edited(await service.edit_entry_from_text(s, uid, pending, text), now)
+        except CikError as e:
+            # keep waiting, so a retry edits the same entry instead of adding a new one
+            if e.code != "ENTRY_NOT_FOUND":
+                _pending_edit[inc.telegram_user_id] = pending
+            raise
     ctx.op = "add_entry"
     r = await service.add_entry(s, uid, text, inc.occurred_at, inc.message_id)
     buttons = (
