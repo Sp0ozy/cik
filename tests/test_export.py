@@ -36,6 +36,23 @@ async def test_csv_has_every_entry_for_latvian_excel(sm: SM) -> None:
     ]
 
 
+async def test_formula_like_text_is_neutralised(sm: SM) -> None:
+    uid = await user(sm, 100)
+    for text in ["=cmd alga 1", "+x alga 2", "-x alga 3", "@x alga 4", "x=y alga 5"]:
+        await add(sm, uid, text)
+    data = await export(sm, uid)
+    assert data is not None
+    rows = list(csv.reader(io.StringIO(data.decode("utf-8-sig")), delimiter=";"))
+    assert [row[6] for row in rows[1:]] == [
+        "'=cmd alga",
+        "'+x alga",
+        "'-x alga",
+        "'@x alga",
+        "x=y alga",
+    ]
+    assert [row[3] for row in rows[1:]] == ["1,00", "2,00", "3,00", "4,00", "5,00"]
+
+
 async def test_empty_export_sends_no_file(sm: SM) -> None:
     def msg(update_id: int, text: str) -> Incoming:
         return Incoming(update_id, 5, 5, datetime.now(UTC), message_id=update_id, text=text)
