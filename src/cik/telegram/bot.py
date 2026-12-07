@@ -38,6 +38,7 @@ COMMANDS = [
     BotCommand(command="limits", description="Mēneša tēriņu limits"),
     BotCommand(command="eksports", description="Visi ieraksti CSV failā"),
     BotCommand(command="modelis", description="Google Gemini atļauja"),
+    BotCommand(command="dzest_visu", description="Dzēst kontu un visus datus"),
     BotCommand(command="help", description="Ko Cik prot un kā rakstīt"),
 ]
 

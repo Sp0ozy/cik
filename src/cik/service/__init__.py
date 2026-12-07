@@ -153,6 +153,11 @@ async def _model_category(
     return None if code == "cits" else code
 
 
+async def delete_account(s: AsyncSession, user_id: int) -> None:
+    """API-17 (DR-05): everything of the user, in the caller's single transaction."""
+    await repo.delete_user(s, user_id)
+
+
 async def claim_update(s: AsyncSession, update_id: int) -> bool:
     """False if this update_id was already processed (NFR-11)."""
     return await repo.claim_update(s, update_id)

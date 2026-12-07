@@ -27,6 +27,8 @@ CONSENT_BUTTONS: Buttons = [[("Atļaut", "consent:yes"), ("Neatļaut", "consent:
 # shortcut: in-memory and per-process; lost on restart. Move to the database if the bot
 # ever runs as more than one process.
 _pending_edit: dict[int, int] = {}
+_pending_deletion: set[int] = set()  # same shortcut as _pending_edit
+DELETE_CONFIRM_WORDS = ("dzēst", "dzest")
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,15 @@ async def _route(
     cmd, _, arg = text.partition(" ") if text.startswith("/") else ("", "", "")
     cmd, arg = cmd.split("@")[0].lower(), arg.strip()
 
+    if inc.telegram_user_id in _pending_deletion:
+        _pending_deletion.discard(inc.telegram_user_id)
+        uid = ctx.user_id = await service.get_user_id(s, inc.telegram_user_id)
+        if text.casefold() not in DELETE_CONFIRM_WORDS:
+            ctx.op = "cancel"
+            return [Reply(texts.ACCOUNT_DELETE_CANCELLED)]
+        ctx.op = "delete_account"
+        await service.delete_account(s, uid)
+        return [Reply(texts.ACCOUNT_DELETED)]
     if cmd == "/start":
         ctx.op = "register_user"
         uid = ctx.user_id = await service.register_user(s, inc.telegram_user_id, inc.chat_id)
@@ -179,6 +190,10 @@ async def _route(
         ctx.op = "export_csv"
         data = await service.export_csv(s, uid)
         return [Reply(texts.EXPORTED, document=data) if data else Reply(texts.NO_ENTRIES)]
+    if cmd == "/dzest_visu":
+        ctx.op = "request_deletion"
+        _pending_deletion.add(inc.telegram_user_id)
+        return [Reply(texts.CONFIRM_ACCOUNT_DELETE)]
     if cmd == "/modelis":
         ctx.op = "get_model_consent"
         if model is None:
