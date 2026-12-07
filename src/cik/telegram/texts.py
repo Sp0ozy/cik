@@ -191,6 +191,24 @@ def summary(s: Summary, now: datetime) -> str:
     return "\n".join(lines)
 
 
+def weekly(s: Summary) -> str:
+    end = s.month + timedelta(days=6)
+    start = f"{s.month.day}. {MONTHS_SHORT[s.month.month - 1]}"
+    diff = s.difference
+    lines = [
+        "<b>Nedēļas kopsavilkums</b>",
+        f"{start}–{end.day}. {MONTHS_SHORT[end.month - 1]}",
+        f"Ienākumi: {money(s.income, 'income')}",
+        f"Izdevumi: {money(s.expense, 'expense')}",
+        f"Starpība: {money(abs(diff), 'income' if diff >= 0 else 'expense')}",
+    ]
+    if s.by_category:
+        lines.append("<b>Visvairāk iztērēts</b>")
+        lines += [f"{CATEGORIES[c]}: {money(total, 'expense')}" for c, total in s.by_category[:3]]
+    lines.append("Sīkāk: /kopsavilkums")
+    return "\n".join(lines)
+
+
 def limit_saved(amount: Decimal) -> str:
     return (
         f"<b>Saglabāts</b>\nMēneša limits: {money(amount)}\nBrīdināšu, kad būs iztērēti 80{NBSP}%."

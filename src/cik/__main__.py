@@ -8,8 +8,8 @@ import uvicorn
 
 from cik import web
 from cik.config import Settings
-from cik.data.db import migrate
-from cik.telegram import bot
+from cik.data.db import make_sessionmaker, migrate
+from cik.telegram import bot, jobs
 
 
 async def serve(settings: Settings) -> None:
@@ -17,7 +17,8 @@ async def serve(settings: Settings) -> None:
     health = uvicorn.Server(
         uvicorn.Config(web.app, host="127.0.0.1", port=8000, log_level="warning")
     )
-    await asyncio.gather(health.serve(), bot.poll(telegram, settings))
+    scheduled = jobs.run_forever(make_sessionmaker(settings.database_url), telegram.send_message)
+    await asyncio.gather(health.serve(), bot.poll(telegram, settings), scheduled)
 
 
 def main() -> None:
