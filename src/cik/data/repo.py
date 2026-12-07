@@ -3,7 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +27,11 @@ async def find_user_id(s: AsyncSession, telegram_user_id: int) -> int | None:
 
 async def get_user(s: AsyncSession, user_id: int) -> AppUser | None:
     return await s.get(AppUser, user_id, with_for_update=True)
+
+
+async def delete_user(s: AsyncSession, user_id: int) -> None:
+    """ON DELETE CASCADE removes the user's entries, changes, limit and texts."""
+    await s.execute(delete(AppUser).where(AppUser.id == user_id))
 
 
 async def claim_update(s: AsyncSession, update_id: int) -> bool:
