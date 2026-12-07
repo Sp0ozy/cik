@@ -64,13 +64,16 @@ class Category(Base):
 
 
 class UserKeyword(Base):
-    """A normalized word the user once filed under a category; it decides next time."""
+    """A normalized word the user once filed under a category of a kind; it decides next time.
+    kind is the category's kind, so one word can have an expense and an income category."""
 
     __tablename__ = "user_keyword"
+    __table_args__ = (CheckConstraint("kind IN ('expense', 'income')", name="kind"),)
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
     )
+    kind: Mapped[str] = mapped_column(Text, primary_key=True)
     word: Mapped[str] = mapped_column(Text, primary_key=True)
     category_id: Mapped[int] = mapped_column(ForeignKey("category.id", ondelete="CASCADE"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)

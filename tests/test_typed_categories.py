@@ -178,3 +178,15 @@ async def test_more_makes_its_entry_the_one_a_typed_name_answers(sm: SM) -> None
         ]
         learned = (await s.execute(select(UserKeyword.word))).scalars().all()
     assert learned == ["qqq"]
+
+
+async def test_one_word_learns_an_expense_and_an_income_category(sm: SM) -> None:
+    await started(sm)
+    await say(sm, "acme 10")
+    await say(sm, "auto")
+    await say(sm, "acme +10")
+    await say(sm, "blakusdarbs")
+    await say(sm, "acme 5")
+    assert await last_entry(sm) == ("Auto", "expense", "user")
+    await say(sm, "acme +5")
+    assert await last_entry(sm) == ("Blakusdarbs", "income", "user")

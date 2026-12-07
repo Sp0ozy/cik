@@ -359,7 +359,7 @@ async def edit_entry(
     if new.category != old.category:
         text = await repo.raw_text(s, user_id, entry.id)
         if text is not None:
-            await repo.learn(s, user_id, learnable_words(text), entry.category_id)
+            await repo.learn(s, user_id, entry.direction, learnable_words(text), entry.category_id)
     warning = None
     if entry.direction == EXPENSE and new.amount != old.amount:
         warning = await _check_limit(s, user_id, entry.occurred_at)
