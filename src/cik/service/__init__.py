@@ -28,7 +28,15 @@ from cik.data.models import (
 from cik.model import ModelClient, guess_category
 from cik.parser import category_from_text, check_amount, parse_amount, parse_message
 
-EntryRef = int | Literal["last"]
+
+@dataclass(frozen=True)
+class EntryId:
+    """The internal entry id: buttons carry it, so a stale button never hits a reused number."""
+
+    id: int
+
+
+EntryRef = int | Literal["last"] | EntryId
 Job = Literal["retention", "weekly"]
 PAGE_SIZE = 5
 MODEL_CALLS_PER_DAY = 50  # R-05
@@ -45,6 +53,7 @@ class EntryView:
     category: str | None
     source: str | None
     occurred_at: datetime
+    id: int
 
 
 @dataclass(frozen=True)
@@ -100,7 +109,7 @@ def month_bounds(month: date) -> tuple[datetime, datetime]:
 def _view(e: Entry) -> EntryView:
     category = CATEGORY_CODES[e.category_id] if e.category_id else None
     return EntryView(
-        e.entry_no, e.direction, e.amount, e.currency, category, e.source, e.occurred_at
+        e.entry_no, e.direction, e.amount, e.currency, category, e.source, e.occurred_at, e.id
     )
 
 
@@ -241,8 +250,11 @@ async def add_entry(
 
 
 async def _resolve(s: AsyncSession, user_id: int, ref: EntryRef) -> Entry:
-    entry_no = await repo.last_entry_no(s, user_id) if ref == "last" else ref
-    entry = await repo.find_entry(s, user_id, entry_no) if entry_no is not None else None
+    if isinstance(ref, EntryId):
+        entry = await repo.find_entry_by_id(s, user_id, ref.id)
+    else:
+        entry_no = await repo.last_entry_no(s, user_id) if ref == "last" else ref
+        entry = await repo.find_entry(s, user_id, entry_no) if entry_no is not None else None
     if entry is None:
         raise errors.entry_not_found()
     return entry
@@ -288,9 +300,9 @@ async def edit_entry(
     return EditResult(old, new, warning)
 
 
-async def set_category(s: AsyncSession, user_id: int, entry_no: int, code: str) -> EditResult:
+async def set_category(s: AsyncSession, user_id: int, ref: EntryRef, code: str) -> EditResult:
     """API-05: answer to the category question (S-05)."""
-    return await edit_entry(s, user_id, entry_no, category_code=code)
+    return await edit_entry(s, user_id, ref, category_code=code)
 
 
 async def edit_entry_from_text(

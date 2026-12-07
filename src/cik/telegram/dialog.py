@@ -92,15 +92,16 @@ def _is_summary(inc: Incoming) -> bool:
     return first.split("@")[0].lower() == "/kopsavilkums"
 
 
-def _entry_buttons(entry_no: int) -> Buttons:
-    return [[("Labot", f"edit:{entry_no}"), ("Dzēst", f"del:{entry_no}")]]
+# entry buttons carry the internal entry id: numbers restart after an account is deleted
+def _entry_buttons(entry_id: int) -> Buttons:
+    return [[("Labot", f"edit:{entry_id}"), ("Dzēst", f"del:{entry_id}")]]
 
 
-def _category_buttons(entry_no: int) -> Buttons:
+def _category_buttons(entry_id: int) -> Buttons:
     codes = [c for c in CATEGORIES if c != "cits"]
     rows = [codes[i : i + 3] for i in range(0, len(codes), 3)]
-    buttons = [[(CATEGORIES[c], f"cat:{entry_no}:{c}") for c in row] for row in rows]
-    return [*buttons, [("Atstāt „Cits”", f"keep:{entry_no}")]]
+    buttons = [[(CATEGORIES[c], f"cat:{entry_id}:{c}") for c in row] for row in rows]
+    return [*buttons, [("Atstāt „Cits”", f"keep:{entry_id}")]]
 
 
 def _with_warning(main: Reply, warning: service.LimitWarning | None) -> list[Reply]:
@@ -110,7 +111,7 @@ def _with_warning(main: Reply, warning: service.LimitWarning | None) -> list[Rep
 
 
 def _edited(r: service.EditResult, now: datetime) -> list[Reply]:
-    main = Reply(texts.edited(r, now), [[("Dzēst", f"del:{r.new.entry_no}")]])
+    main = Reply(texts.edited(r, now), [[("Dzēst", f"del:{r.new.id}")]])
     return _with_warning(main, r.limit_warning)
 
 
@@ -175,7 +176,7 @@ async def _route(
         ctx.op = "get_entry"
         v = await service.get_entry(s, uid, ref)
         _pending_edit[inc.telegram_user_id] = v.entry_no
-        return [Reply(texts.ask_edit(v, now), [[("Dzēst", f"del:{v.entry_no}")]])]
+        return [Reply(texts.ask_edit(v, now), [[("Dzēst", f"del:{v.id}")]])]
     if cmd == "/limits":
         ctx.op = "set_limit"
         if not arg:
@@ -215,11 +216,7 @@ async def _route(
             raise
     ctx.op = "add_entry"
     r = await service.add_entry(s, uid, text, inc.occurred_at, inc.message_id, model)
-    buttons = (
-        _category_buttons(r.entry.entry_no)
-        if r.needs_category
-        else _entry_buttons(r.entry.entry_no)
-    )
+    buttons = _category_buttons(r.entry.id) if r.needs_category else _entry_buttons(r.entry.id)
     main = Reply(texts.saved(r.entry, r.needs_category, now), buttons)
     return _with_warning(main, r.limit_warning)
 
@@ -241,26 +238,26 @@ async def _button(
         return [Reply(texts.consent_saved(consent))]
     if not args or not args[0].isdigit():
         raise errors.bad_command("/help")  # callback_data is client input: never trust it
-    entry_no = int(args[0])
+    ref = service.EntryId(int(args[0]))
     if action == "edit":
         ctx.op = "get_entry"
-        v = await service.get_entry(s, uid, entry_no)
-        _pending_edit[inc.telegram_user_id] = entry_no
-        return [Reply(texts.ask_edit(v, now), [[("Dzēst", f"del:{entry_no}")]])]
+        v = await service.get_entry(s, uid, ref)
+        _pending_edit[inc.telegram_user_id] = v.entry_no
+        return [Reply(texts.ask_edit(v, now), [[("Dzēst", f"del:{v.id}")]])]
     if action == "del":
         ctx.op = "get_entry"
-        v = await service.get_entry(s, uid, entry_no)
+        v = await service.get_entry(s, uid, ref)
         return [
             Reply(
                 texts.confirm_delete(v, now),
-                [[("Jā, dzēst", f"delok:{entry_no}"), ("Atcelt", "cancel")]],
+                [[("Jā, dzēst", f"delok:{v.id}"), ("Atcelt", "cancel")]],
             )
         ]
     if action == "delok":
         ctx.op = "delete_entry"
-        return [Reply(texts.deleted(await service.delete_entry(s, uid, entry_no), now))]
+        return [Reply(texts.deleted(await service.delete_entry(s, uid, ref), now))]
     if action == "cat" and len(args) == 2:
         ctx.op = "set_category"
-        return _edited(await service.set_category(s, uid, entry_no, args[1]), now)
+        return _edited(await service.set_category(s, uid, ref, args[1]), now)
     ctx.op = "keep_category" if action == "keep" else "unknown_button"
     return []
