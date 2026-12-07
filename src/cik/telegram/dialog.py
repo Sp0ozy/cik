@@ -15,12 +15,14 @@ from cik.categories import CATEGORIES
 from cik.config import RIGA
 from cik.data.db import transaction
 from cik.errors import CikError
+from cik.model import ModelClient
 from cik.parser import parse_amount
 from cik.telegram import texts
 
 log = logging.getLogger("cik")
 
 Buttons = list[list[tuple[str, str]]]  # rows of (label, callback_data)
+CONSENT_BUTTONS: Buttons = [[("Atļaut", "consent:yes"), ("Neatļaut", "consent:no")]]
 
 # shortcut: in-memory and per-process; lost on restart. Move to the database if the bot
 # ever runs as more than one process.
@@ -50,13 +52,15 @@ class _Ctx:
     user_id: int | None = None
 
 
-async def handle(sm: async_sessionmaker[AsyncSession], inc: Incoming) -> list[Reply]:
+async def handle(
+    sm: async_sessionmaker[AsyncSession], inc: Incoming, model: ModelClient | None = None
+) -> list[Reply]:
     """One update, one transaction. Logs carry no amounts, text or Telegram ids (NFR-07)."""
     started, ctx, code = time.monotonic(), _Ctx(), "OK"
     try:
         async with transaction(sm) as s:
             if await service.claim_update(s, inc.update_id):
-                replies = await _route(s, inc, ctx)
+                replies = await _route(s, inc, ctx, model)
             else:
                 ctx.op, replies = "duplicate_update", []
     except CikError as e:
@@ -119,7 +123,9 @@ async def _summary(s: AsyncSession, uid: int, now: datetime, ctx: _Ctx) -> list[
     return [Reply(texts.summary(result, now) if result else texts.EMPTY_MONTH)]
 
 
-async def _route(s: AsyncSession, inc: Incoming, ctx: _Ctx) -> list[Reply]:
+async def _route(
+    s: AsyncSession, inc: Incoming, ctx: _Ctx, model: ModelClient | None
+) -> list[Reply]:
     now = datetime.now(RIGA)
     if inc.data is not None:
         return await _button(s, inc, inc.data, ctx, now)
@@ -130,8 +136,10 @@ async def _route(s: AsyncSession, inc: Incoming, ctx: _Ctx) -> list[Reply]:
 
     if cmd == "/start":
         ctx.op = "register_user"
-        ctx.user_id = await service.register_user(s, inc.telegram_user_id, inc.chat_id)
-        return [Reply(texts.START)]
+        uid = ctx.user_id = await service.register_user(s, inc.telegram_user_id, inc.chat_id)
+        if model is None or await service.get_model_consent(s, uid) is not None:
+            return [Reply(texts.START)]
+        return [Reply(texts.START), Reply(texts.CONSENT_QUESTION, CONSENT_BUTTONS)]
     if cmd == "/help":
         ctx.op = "help"
         return [Reply(texts.HELP)]
@@ -166,6 +174,12 @@ async def _route(s: AsyncSession, inc: Incoming, ctx: _Ctx) -> list[Reply]:
         amount = parse_amount(arg)
         await service.set_limit(s, uid, amount)
         return [Reply(texts.limit_saved(amount))]
+    if cmd == "/modelis":
+        ctx.op = "get_model_consent"
+        if model is None:
+            return [Reply(texts.MODEL_OFF)]
+        consent = await service.get_model_consent(s, uid)
+        return [Reply(texts.model_state(consent), CONSENT_BUTTONS)]
     if cmd:
         ctx.op = "unknown_command"
         return [Reply(texts.UNKNOWN_COMMAND)]
@@ -180,7 +194,7 @@ async def _route(s: AsyncSession, inc: Incoming, ctx: _Ctx) -> list[Reply]:
                 _pending_edit[inc.telegram_user_id] = pending
             raise
     ctx.op = "add_entry"
-    r = await service.add_entry(s, uid, text, inc.occurred_at, inc.message_id)
+    r = await service.add_entry(s, uid, text, inc.occurred_at, inc.message_id, model)
     buttons = (
         _category_buttons(r.entry.entry_no)
         if r.needs_category
@@ -200,6 +214,11 @@ async def _button(
     if action == "cancel":
         ctx.op = "cancel"
         return [Reply(texts.DELETE_CANCELLED)]
+    if action == "consent" and args in (["yes"], ["no"]):
+        ctx.op = "set_model_consent"
+        consent = args == ["yes"]
+        await service.set_model_consent(s, uid, consent)
+        return [Reply(texts.consent_saved(consent))]
     if not args or not args[0].isdigit():
         raise errors.bad_command("/help")  # callback_data is client input: never trust it
     entry_no = int(args[0])

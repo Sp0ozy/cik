@@ -15,11 +15,13 @@ from cik import errors
 from cik.categories import CATEGORIES, CATEGORY_CODES, CATEGORY_IDS
 from cik.config import RIGA
 from cik.data import repo
-from cik.data.models import Entry, EntryChange, SpendingLimit
+from cik.data.models import AppUser, Entry, EntryChange, SpendingLimit
+from cik.model import ModelClient, guess_category
 from cik.parser import category_from_text, check_amount, parse_amount, parse_message
 
 EntryRef = int | Literal["last"]
 PAGE_SIZE = 5
+MODEL_CALLS_PER_DAY = 50  # R-05
 
 
 @dataclass(frozen=True)
@@ -112,6 +114,43 @@ async def get_user_id(s: AsyncSession, telegram_user_id: int) -> int:
     return user_id
 
 
+async def _user(s: AsyncSession, user_id: int) -> AppUser:
+    user = await repo.get_user(s, user_id)
+    if user is None:
+        raise errors.user_not_registered()
+    return user
+
+
+async def get_model_consent(s: AsyncSession, user_id: int) -> bool | None:
+    """None: the user has not been asked yet."""
+    return (await _user(s, user_id)).model_consent
+
+
+async def set_model_consent(s: AsyncSession, user_id: int, consent: bool) -> None:
+    """API-16: consent or withdrawal, with its time (DR-02)."""
+    user = await _user(s, user_id)
+    user.model_consent, user.model_consent_at = consent, datetime.now(UTC)
+
+
+async def _model_category(
+    s: AsyncSession, user_id: int, text: str, model: ModelClient
+) -> str | None:
+    """FR-05 only with consent (DR-02) and at most MODEL_CALLS_PER_DAY per Riga day (R-05)."""
+    user = await _user(s, user_id)
+    if not user.model_consent:
+        return None
+    today = now().date()
+    if user.model_calls_day != today:
+        user.model_calls_day, user.model_calls_n = today, 0
+    if user.model_calls_n >= MODEL_CALLS_PER_DAY:
+        return None
+    user.model_calls_n += 1
+    # shortcut: the call runs inside the update's transaction and holds a connection for up
+    # to 5 s; move it out of the transaction if the connection pool ever runs short.
+    code = await guess_category(model, text)
+    return None if code == "cits" else code
+
+
 async def claim_update(s: AsyncSession, update_id: int) -> bool:
     """False if this update_id was already processed (NFR-11)."""
     return await repo.claim_update(s, update_id)
@@ -142,30 +181,44 @@ async def _check_limit(s: AsyncSession, user_id: int, at: datetime) -> LimitWarn
 
 
 async def add_entry(
-    s: AsyncSession, user_id: int, text: str, occurred_at: datetime, source_message_id: int
+    s: AsyncSession,
+    user_id: int,
+    text: str,
+    occurred_at: datetime,
+    source_message_id: int,
+    model: ModelClient | None = None,
 ) -> AddResult:
-    """API-04. A repeated source_message_id returns the existing entry."""
+    """API-04. A repeated source_message_id returns the existing entry.
+
+    An expense without a known category goes to the model (if any); on any model failure it
+    is saved as "cits" and the user is asked (NFR-02).
+    """
     existing = await repo.find_entry_by_message(s, user_id, source_message_id)
     if existing is not None:
         return AddResult(_view(existing), False, None, True)
     parsed = parse_message(text)
     expense = parsed.direction == "expense"
+    entry_no = await repo.take_entry_no(s, user_id)
+    category, parsed_by = parsed.category, "parser"
+    if expense and category is None and model is not None:
+        category = await _model_category(s, user_id, text, model)
+        parsed_by = "model" if category else "parser"
     entry = Entry(
         user_id=user_id,
-        entry_no=await repo.take_entry_no(s, user_id),
+        entry_no=entry_no,
         direction=parsed.direction,
         amount=parsed.amount,
         currency="EUR",
-        category_id=CATEGORY_IDS[parsed.category or "cits"] if expense else None,
+        category_id=CATEGORY_IDS[category or "cits"] if expense else None,
         source=parsed.source,
         occurred_at=occurred_at,
         source_message_id=source_message_id,
-        parsed_by="parser",
+        parsed_by=parsed_by,
     )
     s.add(entry)
     await s.flush()
     warning = await _check_limit(s, user_id, occurred_at) if expense else None
-    return AddResult(_view(entry), expense and parsed.category is None, warning, False)
+    return AddResult(_view(entry), expense and category is None, warning, False)
 
 
 async def _resolve(s: AsyncSession, user_id: int, ref: EntryRef) -> Entry:

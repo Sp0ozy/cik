@@ -53,8 +53,15 @@ HELP = (
     "/ieraksti: pēdējie ieraksti ar numuriem\n"
     "/labot 36: labot ierakstu pēc numura (/labot last: pēdējo)\n"
     "/limits 600: mēneša tēriņu limits (/limits off: noņemt)\n"
+    "/modelis: atļaut vai aizliegt Google Gemini minēt kategoriju\n"
     "/help: šis teksts"
 )
+MODEL_EXPLAINED = (
+    "Nepazīstamus vārdus es varu nosūtīt Google Gemini (ASV), lai tas uzmin kategoriju; "
+    "tas nav obligāti."
+)
+CONSENT_QUESTION = f"{MODEL_EXPLAINED}\nMainīt vēlāk: /modelis"
+MODEL_OFF = "Valodas modelis šajā serverī nav ieslēgts."
 EMPTY_MONTH = (
     "<b>Vēl nav ierakstu</b>\n"
     "Šomēnes vēl nav neviena ieraksta, tāpēc kopsavilkuma vēl nav. "
@@ -196,6 +203,17 @@ def warning(w: LimitWarning) -> str:
         else f"Līdz mēneša beigām paliek {money(w.limit - w.spent)}."
     )
     return f"<blockquote><b>Brīdinājums</b>\n{spent} {rest}</blockquote>"
+
+
+def model_state(consent: bool | None) -> str:
+    state = {True: "atļauts", False: "neatļauts", None: "vēl nav izvēlēts"}[consent]
+    return f"<b>Valodas modelis: {state}</b>\n{MODEL_EXPLAINED}"
+
+
+def consent_saved(consent: bool) -> str:
+    if consent:
+        return "<b>Saglabāts</b>\nNepazīstamus vārdus sūtīšu Google Gemini. Atsaukt: /modelis"
+    return "<b>Saglabāts</b>\nGoogle Gemini neko nesūtīšu. Mainīt: /modelis"
 
 
 def error(e: CikError) -> str:

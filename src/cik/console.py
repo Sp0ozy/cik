@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 
 from cik.config import Settings
 from cik.data.db import make_sessionmaker, migrate
+from cik.model import from_settings
 from cik.telegram.dialog import Incoming, Reply, handle
 
 CONSOLE_USER_ID = 1
@@ -29,7 +30,9 @@ def render(reply: Reply) -> str:
 async def main() -> None:
     for stream in (sys.stdin, sys.stdout):
         stream.reconfigure(encoding="utf-8")
-    sm = make_sessionmaker(Settings().database_url)
+    settings = Settings()
+    sm = make_sessionmaker(settings.database_url)
+    model = from_settings(settings)
     update_id = int(time.time() * 1000)  # unique across runs, so processed_update keeps them all
     echo = not sys.stdin.isatty()
     print(INTRO)
@@ -52,7 +55,7 @@ async def main() -> None:
             text=None if data else line,
             data=data,
         )
-        for reply in await handle(sm, inc):
+        for reply in await handle(sm, inc, model):
             print(render(reply))
     await sm.kw["bind"].dispose()
 
