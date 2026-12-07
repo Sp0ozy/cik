@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from cik.data.db import MIGRATIONS, make_sessionmaker
 
 TEST_DATABASE_URL = os.environ.get(
-    "TEST_DATABASE_URL", "postgresql+asyncpg://cik:cik@localhost:5433/cik_test"
+    "TEST_DATABASE_URL", "postgresql+asyncpg://cik:cik@127.0.0.1:5433/cik_test"
 )
 TABLES = "entry_change, entry, spending_limit, processed_update, app_user"
 
