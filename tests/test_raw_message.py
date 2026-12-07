@@ -24,16 +24,16 @@ async def test_text_is_kept_only_without_a_parser_category(sm: SM) -> None:
     uid = await user(sm, 100)
     await add(sm, uid, "kafija 3,50")
     await add(sm, uid, "alga 900")
-    await add(sm, uid, "dāvana 15")
+    await add(sm, uid, "madamei 15")
     async with transaction(sm) as s:
         await service.set_model_consent(s, uid, True)
     await add(sm, uid, "boulings 12", model=FakeModel())
-    assert await raw_texts(sm) == {3: "dāvana 15", 4: "boulings 12"}
+    assert await raw_texts(sm) == {3: "madamei 15", 4: "boulings 12"}
 
 
 async def test_deleting_the_entry_deletes_its_text(sm: SM) -> None:
     uid = await user(sm, 100)
-    await add(sm, uid, "dāvana 15")
+    await add(sm, uid, "madamei 15")
     async with transaction(sm) as s:
         await service.delete_entry(s, uid, 1)
     assert await raw_texts(sm) == {}

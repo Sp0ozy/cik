@@ -60,10 +60,10 @@ def test_months_ago(moment: datetime, expected: datetime) -> None:
 async def test_retention_boundaries(sm: SM) -> None:
     uid = await user(sm, 100)
     two_years = riga(2024, 12, 7, 12, 0)
-    await add(sm, uid, "dāvana 1", at=two_years - SECOND)  # 1: deleted with its raw text
-    await add(sm, uid, "dāvana 2", at=two_years)  # 2: kept
-    await add(sm, uid, "dāvana 3")  # 3: raw text 30 days old
-    await add(sm, uid, "dāvana 4")  # 4: raw text 30 days and a second old
+    await add(sm, uid, "madamei 1", at=two_years - SECOND)  # 1: deleted with its raw text
+    await add(sm, uid, "madamei 2", at=two_years)  # 2: kept
+    await add(sm, uid, "madamei 3")  # 3: raw text 30 days old
+    await add(sm, uid, "madamei 4")  # 4: raw text 30 days and a second old
     async with transaction(sm) as s:
         await service.edit_entry(s, uid, 2, amount=Decimal("5"))
         await service.edit_entry(s, uid, 3, amount=Decimal("5"))
@@ -121,7 +121,7 @@ async def test_weekly_summary_window_in_riga_time_across_dst(sm: SM) -> None:
         Decimal("17.00"),
         Decimal("83.00"),
     )
-    assert texts.weekly(week).count("EUR") == 3 + 3  # three totals, top three categories
+    assert texts.weekly(week).count("EUR") == 3 + 1 + 3  # totals, one income, top three expenses
 
 
 async def test_weekly_send_failure_does_not_stop_others(sm: SM) -> None:
@@ -141,8 +141,8 @@ async def test_weekly_send_failure_does_not_stop_others(sm: SM) -> None:
 async def test_retention_periods_are_exact_across_the_dst_switch(sm: SM) -> None:
     now = riga(2027, 3, 29, 12, 0)  # summer time since 28 March: wall-clock days are shorter
     uid = await user(sm, 100)
-    await add(sm, uid, "dāvana 1")
-    await add(sm, uid, "dāvana 2")
+    await add(sm, uid, "madamei 1")
+    await add(sm, uid, "madamei 2")
     async with transaction(sm) as s:
         for entry_no, age in [(1, timedelta(days=29, hours=23, minutes=30)), (2, timedelta(30))]:
             entry_id = select(Entry.id).where(Entry.user_id == uid, Entry.entry_no == entry_no)

@@ -2,9 +2,9 @@ from decimal import Decimal
 
 import pytest
 
-from cik.categories import CATEGORIES
+from cik.categories import BUILTIN, EXPENSE, INCOME
 from cik.errors import CikError
-from cik.parser import KEYWORDS, Parsed, category_from_text, parse_amount, parse_message
+from cik.parser import KEYWORDS, Choice, match_category, normalize, parse_amount, parse_message
 
 
 @pytest.mark.parametrize(
@@ -66,32 +66,57 @@ def test_out_of_range(text: str) -> None:
     assert e.value.code == "AMOUNT_INVALID"
 
 
+def kind_and_code(text: str) -> tuple[str, str | None]:
+    parsed = parse_message(text)
+    return parsed.direction, parsed.category
+
+
 def test_direction_and_category() -> None:
-    assert parse_message("kafija 3,50").category == "kafija"
-    assert parse_message("veikals 73,60").category == "partika"
+    assert kind_and_code("kafija 3,50") == (EXPENSE, "kafija")
+    assert kind_and_code("veikals 73,60") == (EXPENSE, "partika")
+    assert kind_and_code("madamei 15") == (EXPENSE, None)
     income = parse_message("alga 1200")
-    assert (income.direction, income.category, income.source) == ("income", None, "alga")
-    unknown = parse_message("dāvana 15")
-    assert (unknown.direction, unknown.category) == ("expense", None)
+    assert (income.direction, income.category, income.source) == (INCOME, "alga", "alga")
 
 
 @pytest.mark.parametrize(
-    ("text", "amount", "source"),
+    ("text", "code"),
+    [("Aptiekā 7", "aptieka"), ("APTIEKA 7", "aptieka"), ("benzins 40", "degviela")],
+)
+def test_keywords_ignore_case_and_diacritics(text: str, code: str) -> None:
+    assert kind_and_code(text) == (EXPENSE, code)
+
+
+def test_word_in_both_kinds_is_income_only_with_plus() -> None:
+    assert kind_and_code("dāvana 15") == (EXPENSE, "davanas")
+    assert kind_and_code("dāvana +15") == (INCOME, "davana")
+    assert kind_and_code("dzeramnauda 5") == (INCOME, "premija")
+
+
+@pytest.mark.parametrize(
+    ("text", "amount", "code", "source"),
     [
-        ("mantu pardosana +30", "30.00", "mantu pardosana"),
-        ("mantu pardosana + 30", "30.00", "mantu pardosana"),
-        ("+30,50 kaut kas", "30.50", "kaut kas"),
-        ("atdeva +1 200", "1200.00", "atdeva"),
-        ("kafija +3", "3.00", "kafija"),
+        ("mantu pardosana +30", "30.00", "pardosana", "mantu pardosana"),
+        ("mantu pardosana + 30", "30.00", "pardosana", "mantu pardosana"),
+        ("+30,50 kaut kas", "30.50", None, "kaut kas"),
+        ("atdeva +1 200", "1200.00", "atmaksa", "atdeva"),
+        ("kafija +3", "3.00", None, "kafija"),
     ],
 )
-def test_plus_sign_means_income(text: str, amount: str, source: str) -> None:
-    assert parse_message(text) == Parsed(Decimal(amount), "income", None, source)
+def test_plus_sign_means_income(text: str, amount: str, code: str | None, source: str) -> None:
+    parsed = parse_message(text)
+    assert (parsed.amount, parsed.direction, parsed.category, parsed.source) == (
+        Decimal(amount),
+        INCOME,
+        code,
+        source,
+    )
 
 
 @pytest.mark.parametrize("text", ["veikals -30", "veikals - 30"])
 def test_minus_sign_stays_expense(text: str) -> None:
-    assert parse_message(text) == Parsed(Decimal("30.00"), "expense", "partika", None)
+    parsed = parse_message(text)
+    assert (parsed.amount, parsed.direction, parsed.category) == (Decimal("30"), EXPENSE, "partika")
 
 
 def test_error_detail_has_no_amount_or_text() -> None:
@@ -100,13 +125,41 @@ def test_error_detail_has_no_amount_or_text() -> None:
     assert "3" not in e.value.detail and "kafija" not in e.value.detail
 
 
-def test_parse_amount_and_category_from_text() -> None:
+def test_parse_amount() -> None:
     assert parse_amount("600") == Decimal("600.00")
-    assert category_from_text("Transports") == "transports"
-    assert category_from_text("alga") is None
+    assert parse_amount("-600") == Decimal("600.00")
 
 
-def test_keyword_file_targets_closed_list() -> None:
-    assert set(KEYWORDS.values()) <= set(CATEGORIES) | {"income"}
-    for code in CATEGORIES:
-        assert code in KEYWORDS.values()
+def test_normalize() -> None:
+    assert normalize("Restorānā ĢĶĻŅŠŽČŪĪĒ") == "restorana gklnszcuie"
+
+
+CHOICES = [
+    Choice(1, EXPENSE, "restorani", "Restorāni"),
+    Choice(2, EXPENSE, "sakari", "Sakari un internets"),
+    Choice(3, EXPENSE, None, "Suņu frizieris"),
+]
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("restorans", 1),
+        ("Restorāni", 1),
+        ("restorani.", 1),
+        ("sakari  UN internets", 2),
+        ("internets", 2),
+        ("sunu frizieris", 3),
+        ("suņu", None),
+        ("frizieris", None),
+        ("nekas", None),
+    ],
+)
+def test_match_category_by_name_or_keyword(typed: str, expected: int | None) -> None:
+    found = match_category(typed, CHOICES)
+    assert (found.id if found else None) == expected
+
+
+def test_keyword_file_covers_every_builtin_category() -> None:
+    for kind, codes in BUILTIN.items():
+        assert set(KEYWORDS[kind].values()) == set(codes), kind

@@ -11,12 +11,11 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cik import errors, service
-from cik.categories import CATEGORIES
 from cik.config import RIGA
 from cik.data.db import transaction
 from cik.errors import CikError
 from cik.model import ModelClient
-from cik.parser import parse_amount
+from cik.parser import Choice, parse_amount
 from cik.telegram import texts
 
 log = logging.getLogger("cik")
@@ -97,10 +96,9 @@ def _entry_buttons(entry_id: int) -> Buttons:
     return [[("Labot", f"edit:{entry_id}"), ("Dzēst", f"del:{entry_id}")]]
 
 
-def _category_buttons(entry_id: int) -> Buttons:
-    codes = [c for c in CATEGORIES if c != "cits"]
-    rows = [codes[i : i + 3] for i in range(0, len(codes), 3)]
-    buttons = [[(CATEGORIES[c], f"cat:{entry_id}:{c}") for c in row] for row in rows]
+def _category_buttons(entry_id: int, choices: list[Choice]) -> Buttons:
+    rows = [choices[i : i + 3] for i in range(0, len(choices), 3)]
+    buttons = [[(c.name, f"cat:{entry_id}:{c.id}") for c in row] for row in rows]
     return [*buttons, [("Atstāt „Cits”", f"keep:{entry_id}")]]
 
 
@@ -216,7 +214,11 @@ async def _route(
             raise
     ctx.op = "add_entry"
     r = await service.add_entry(s, uid, text, inc.occurred_at, inc.message_id, model)
-    buttons = _category_buttons(r.entry.id) if r.needs_category else _entry_buttons(r.entry.id)
+    buttons = (
+        _category_buttons(r.entry.id, r.suggestions)
+        if r.needs_category
+        else _entry_buttons(r.entry.id)
+    )
     main = Reply(texts.saved(r.entry, r.needs_category, now), buttons)
     return _with_warning(main, r.limit_warning)
 
@@ -256,8 +258,8 @@ async def _button(
     if action == "delok":
         ctx.op = "delete_entry"
         return [Reply(texts.deleted(await service.delete_entry(s, uid, ref), now))]
-    if action == "cat" and len(args) == 2:
+    if action == "cat" and len(args) == 2 and args[1].isdigit():
         ctx.op = "set_category"
-        return _edited(await service.set_category(s, uid, ref, args[1]), now)
+        return _edited(await service.set_category(s, uid, ref, int(args[1])), now)
     ctx.op = "keep_category" if action == "keep" else "unknown_button"
     return []

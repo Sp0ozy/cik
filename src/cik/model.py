@@ -12,7 +12,7 @@ from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel
 
-from cik.categories import CATEGORIES
+from cik.categories import BUILTIN, EXPENSE
 from cik.config import Settings
 
 MAX_CHARS = 200
@@ -24,7 +24,7 @@ INSTRUCTION = (
     "veseliba (health, pharmacy, doctor), cits (anything else). Answer only with JSON."
 )
 
-CategoryCode = StrEnum("CategoryCode", {code: code for code in CATEGORIES})
+CategoryCode = StrEnum("CategoryCode", {code: code for code in BUILTIN[EXPENSE]})
 log = logging.getLogger("cik")
 
 

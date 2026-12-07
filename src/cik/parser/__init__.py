@@ -5,15 +5,15 @@ No network, no database. An ambiguous amount is never guessed (K1 R-03).
 
 import re
 import tomllib
+import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
 from cik import errors
-from cik.categories import CATEGORIES
+from cik.categories import BUILTIN, EXPENSE, INCOME
 
 MAX_AMOUNT = Decimal("1000000")
-INCOME = "income"
 
 _NUMBER = re.compile(r"^([-+]?)(\d[\d.,]*)(?:€|eur|eiro)?$")
 _GROUP_HEAD = re.compile(r"^[-+]?\d{1,3}$")
@@ -24,17 +24,25 @@ _STRIP = ".,!?:;\"'„“”()"
 _STRIP_NO_SEP = "!?:;\"'„“”()"
 
 
-def _load_keywords() -> dict[str, str]:
+def normalize(text: str) -> str:
+    """Lowercase without diacritics: "Restorānā" -> "restorana"."""
+    decomposed = unicodedata.normalize("NFD", text.lower())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def _load_keywords() -> dict[str, dict[str, str]]:
+    """{kind: {normalized word: category code}}."""
     data = tomllib.loads((Path(__file__).parent / "keywords.toml").read_text(encoding="utf-8"))
-    keywords: dict[str, str] = {}
-    groups = [(INCOME, data["income"]["words"]), *data["expense"].items()]
-    for target, words in groups:
-        if target != INCOME and target not in CATEGORIES:
-            raise ValueError(f"keywords.toml: unknown category {target}")
-        for word in words:
-            if word in keywords:
-                raise ValueError(f"keywords.toml: duplicate keyword {word}")
-            keywords[word] = target
+    keywords: dict[str, dict[str, str]] = {}
+    for kind, codes in BUILTIN.items():
+        table = keywords[kind] = {}
+        for code, words in data[kind].items():
+            if code not in codes:
+                raise ValueError(f"keywords.toml: unknown {kind} category {code}")
+            for word in map(normalize, words):
+                if word in table:
+                    raise ValueError(f"keywords.toml: duplicate {kind} keyword {word}")
+                table[word] = code
     return keywords
 
 
@@ -45,8 +53,19 @@ KEYWORDS = _load_keywords()
 class Parsed:
     amount: Decimal
     direction: str  # "expense" | "income"
-    category: str | None  # None for an expense means "ask the user"
+    category: str | None  # built-in code of that kind; None means "ask the user"
     source: str | None  # income source, up to 50 characters (FR-02)
+    words: tuple[str, ...]  # the other words, normalized
+
+
+@dataclass(frozen=True)
+class Choice:
+    """A category the user can pick: built-in (with a code) or the user's own (code None)."""
+
+    id: int
+    kind: str
+    code: str | None
+    name: str
 
 
 def _tokens(text: str) -> list[str]:
@@ -114,19 +133,21 @@ def parse_amount(text: str) -> Decimal:
     return _split(text)[0]
 
 
-def category_from_text(text: str) -> str | None:
-    """First expense category named or implied by a word in text."""
-    for word in text.lower().split():
-        target = KEYWORDS.get(word.strip(_STRIP))
-        if target and target != INCOME:
-            return target
-    return None
+def match_category(text: str, choices: list[Choice]) -> Choice | None:
+    """The category typed as text: its name or one of its keywords, ignoring case and
+    diacritics ("restorans" -> Restorāni)."""
+    typed = normalize(" ".join(text.strip(_STRIP).split()))
+    named = next((c for c in choices if normalize(c.name) == typed), None)
+    if named is not None:
+        return named
+    return next((c for c in choices if c.code and KEYWORDS[c.kind].get(typed) == c.code), None)
 
 
 def parse_message(text: str) -> Parsed:
-    """A leading "+" on the amount means income; "-" or no sign leaves it to the keywords."""
-    amount, sign, words = _split(text)
-    target = next((KEYWORDS[w] for w in words if w in KEYWORDS), None)
-    if target == INCOME or sign == "+":
-        return Parsed(amount, "income", None, " ".join(words)[:50])
-    return Parsed(amount, "expense", target, None)
+    """A leading "+" on the amount or an income-only keyword means income."""
+    amount, sign, raw = _split(text)
+    words = tuple(map(normalize, raw))
+    income = sign == "+" or any(w in KEYWORDS[INCOME] and w not in KEYWORDS[EXPENSE] for w in words)
+    kind = INCOME if income else EXPENSE
+    code = next((KEYWORDS[kind][w] for w in words if w in KEYWORDS[kind]), None)
+    return Parsed(amount, kind, code, " ".join(raw)[:50] if income else None, words)
