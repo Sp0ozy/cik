@@ -132,12 +132,10 @@ async def delete_before(
     return result.rowcount
 
 
-async def users_with_entries(
-    s: AsyncSession, start: datetime, end: datetime
-) -> list[tuple[int, int]]:
-    """Weekly job: (user_id, chat_id) of every user with an entry in [start, end)."""
+async def users_with_entries(s: AsyncSession, start: datetime, end: datetime) -> list[int]:
+    """Weekly job: ids of every user with an entry in [start, end)."""
     has_entry = exists().where(
         Entry.user_id == AppUser.id, Entry.occurred_at >= start, Entry.occurred_at < end
     )
-    stmt = select(AppUser.id, AppUser.chat_id).where(has_entry).order_by(AppUser.id)
-    return [(u, c) for u, c in (await s.execute(stmt)).all()]
+    stmt = select(AppUser.id).where(has_entry).order_by(AppUser.id)
+    return list((await s.execute(stmt)).scalars())

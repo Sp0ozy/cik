@@ -4,6 +4,7 @@ Every operation takes a session that is already inside a transaction (cik.data.d
 and the internal user_id taken from a verified update, never from message text.
 """
 
+import calendar
 import csv
 import io
 from dataclasses import dataclass
@@ -37,7 +38,6 @@ class EntryId:
 
 
 EntryRef = int | Literal["last"] | EntryId
-Job = Literal["retention", "weekly"]
 PAGE_SIZE = 5
 MODEL_CALLS_PER_DAY = 50  # R-05
 RETENTION_AT = time(3, 0)  # daily, Riga (DR-09)
@@ -412,33 +412,40 @@ def _riga_at(day: date, clock: time) -> datetime:
     return datetime.combine(day, clock, RIGA).astimezone(UTC)
 
 
-def next_run(now: datetime) -> tuple[datetime, Job]:
-    """The first job strictly after now, as a UTC time: daily retention or Monday summary."""
+def next_retention(now: datetime) -> datetime:
+    """The first daily retention time strictly after now, in UTC."""
     now = now.astimezone(UTC)
     today = now.astimezone(RIGA).date()
-    daily = _riga_at(today, RETENTION_AT)
-    if daily <= now:
-        daily = _riga_at(today + timedelta(days=1), RETENTION_AT)
+    due = _riga_at(today, RETENTION_AT)
+    return due if due > now else _riga_at(today + timedelta(days=1), RETENTION_AT)
+
+
+def next_weekly(now: datetime) -> datetime:
+    """The first Monday summary time strictly after now, in UTC."""
+    now = now.astimezone(UTC)
+    today = now.astimezone(RIGA).date()
     monday = today - timedelta(days=today.weekday())
-    weekly = _riga_at(monday, WEEKLY_AT)
-    if weekly <= now:
-        weekly = _riga_at(monday + timedelta(days=7), WEEKLY_AT)
-    return (daily, "retention") if daily < weekly else (weekly, "weekly")
+    due = _riga_at(monday, WEEKLY_AT)
+    return due if due > now else _riga_at(monday + timedelta(days=7), WEEKLY_AT)
 
 
-def _years_ago(moment: datetime, years: int) -> datetime:
-    try:
-        return moment.replace(year=moment.year - years)
-    except ValueError:  # 29 February
-        return moment.replace(year=moment.year - years, day=28)
+def months_ago(moment: datetime, months: int) -> datetime:
+    """Same day and clock, months calendar months earlier; the month's last day if shorter."""
+    year, month0 = divmod(moment.year * 12 + moment.month - 1 - months, 12)
+    day = min(moment.day, calendar.monthrange(year, month0 + 1)[1])
+    return moment.replace(year=year, month=month0 + 1, day=day)
 
 
 async def purge_expired(s: AsyncSession, now: datetime) -> dict[str, int]:
-    """DR-09: entries and their changes after 24 months, texts after 30 days, updates after 7."""
-    now = now.astimezone(RIGA)
+    """DR-09: entries and their changes after 24 months, texts after 30 days, updates after 7.
+
+    Cutoffs are counted in UTC, so a DST switch cannot shorten a period by an hour.
+    """
+    now = now.astimezone(UTC)
+    two_years = months_ago(now, 24)
     return {
-        "entry": await repo.delete_before(s, Entry.occurred_at, _years_ago(now, 2)),
-        "entry_change": await repo.delete_before(s, EntryChange.changed_at, _years_ago(now, 2)),
+        "entry": await repo.delete_before(s, Entry.occurred_at, two_years),
+        "entry_change": await repo.delete_before(s, EntryChange.changed_at, two_years),
         "raw_message": await repo.delete_before(s, RawMessage.stored_at, now - timedelta(30)),
         "processed_update": await repo.delete_before(
             s, ProcessedUpdate.received_at, now - timedelta(7)
@@ -454,11 +461,21 @@ def last_week(now: datetime) -> tuple[datetime, datetime]:
     return start, datetime.combine(monday, time(), RIGA)
 
 
-async def weekly_summaries(s: AsyncSession, now: datetime) -> list[tuple[int, Summary]]:
-    """FR-10: (chat_id, summary) for every user with an entry in the previous week."""
+async def weekly_recipients(s: AsyncSession, now: datetime) -> list[int]:
+    """FR-10: user ids with an entry in the previous week."""
+    return await repo.users_with_entries(s, *last_week(now))
+
+
+async def weekly_summary(
+    s: AsyncSession, user_id: int, now: datetime
+) -> tuple[int, Summary] | None:
+    """(chat_id, previous week's summary), or None if the user is gone or has no entries.
+
+    Locks the user row, so an account deletion waits until the caller's transaction ends.
+    """
+    user = await repo.get_user(s, user_id)
+    if user is None:
+        return None
     start, end = last_week(now)
-    result = []
-    for user_id, chat_id in await repo.users_with_entries(s, start, end):
-        rows = await repo.month_totals(s, user_id, start, end)
-        result.append((chat_id, _summarize(start.date(), rows)))
-    return result
+    rows = await repo.month_totals(s, user_id, start, end)
+    return (user.chat_id, _summarize(start.date(), rows)) if rows else None
