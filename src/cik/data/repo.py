@@ -82,21 +82,27 @@ async def learned_category(
     """The category the user last filed one of these words under, of the given kind."""
     stmt = (
         select(UserKeyword.category_id)
-        .join(Category, Category.id == UserKeyword.category_id)
-        .where(UserKeyword.user_id == user_id, UserKeyword.word.in_(words), Category.kind == kind)
+        .where(
+            UserKeyword.user_id == user_id, UserKeyword.kind == kind, UserKeyword.word.in_(words)
+        )
         .order_by(UserKeyword.updated_at.desc())
         .limit(1)
     )
     return (await s.execute(stmt)).scalar_one_or_none()
 
 
-async def learn(s: AsyncSession, user_id: int, words: list[str], category_id: int) -> None:
+async def learn(
+    s: AsyncSession, user_id: int, kind: str, words: list[str], category_id: int
+) -> None:
+    """Files the words under the category for this kind only."""
     if not words:
         return
-    rows = [{"user_id": user_id, "word": w, "category_id": category_id} for w in words]
+    rows = [
+        {"user_id": user_id, "kind": kind, "word": w, "category_id": category_id} for w in words
+    ]
     stmt = insert(UserKeyword).values(rows)
     stmt = stmt.on_conflict_do_update(
-        index_elements=["user_id", "word"],
+        index_elements=["user_id", "kind", "word"],
         set_={"category_id": stmt.excluded.category_id, "updated_at": func.now()},
     )
     await s.execute(stmt)
