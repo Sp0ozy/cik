@@ -158,3 +158,23 @@ async def test_nothing_is_learned_without_the_text(sm: SM) -> None:
 
 def test_learnable_words() -> None:
     assert learnable_words("Madamei 300 € eur par ūdeni, x1 un") == ["madamei", "par", "udeni"]
+
+
+async def test_more_makes_its_entry_the_one_a_typed_name_answers(sm: SM) -> None:
+    await started(sm)
+    expense = await say(sm, "qqq 5")
+    await say(sm, "kaut kas +30")
+    await press(sm, expense.buttons[-1][1][1])
+    assert "Cits → Restorāni" in (await say(sm, "restorans")).text
+    async with transaction(sm) as s:
+        stmt = (
+            select(Entry.entry_no, Category.name_lv, Category.kind)
+            .join(Category, Category.id == Entry.category_id)
+            .order_by(Entry.entry_no)
+        )
+        assert (await s.execute(stmt)).all() == [
+            (1, "Restorāni", "expense"),
+            (2, "Cits", "income"),
+        ]
+        learned = (await s.execute(select(UserKeyword.word))).scalars().all()
+    assert learned == ["qqq"]
