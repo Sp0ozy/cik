@@ -1,0 +1,50 @@
+# Cik
+
+Palaist datubāzi: `docker compose up -d db`
+Palaist botu: `.venv\Scripts\python -m cik` (vispirms ieraksti bota marķieri failā `.env`)
+Izmēģināt bez Telegram (lokālais testa režīms): `.venv\Scripts\python -m cik.console`
+Palaist testus: `.venv\Scripts\python -m pytest`
+
+Cik ir Telegram bots: viena ziņa, piemēram `kafija 3,50` vai `alga 1200`, ir viens ieraksts.
+
+## Pirmo reizi
+
+Vajag Python 3.12 vai jaunāku un Docker. Komandas ir PowerShell logam mapē `cik`.
+
+```
+python -m venv .venv
+.venv\Scripts\pip install -e ".[dev]"
+copy .env.example .env
+```
+
+Failā `.env` ieraksti `TELEGRAM_BOT_TOKEN` (to dod @BotFather). Datubāze ir uz porta 5433,
+lai netraucētu PostgreSQL, kas jau var būt datorā uz 5432. Bots pats palaiž migrācijas.
+Kamēr bots strādā, `http://127.0.0.1:8000/health` rāda, vai datubāze atbild.
+
+Konsolē raksti ziņas kā botam. Pogu nospied, uzrakstot `@` un pogas kodu, ko konsole
+rāda aiz bultiņas, piemēram `@del:1`.
+
+## Kas strādā
+
+- `/start`: reģistrācija (atkārtots `/start` neko nedublē)
+- ieraksts ar vienu ziņu: summa ar komatu vai punktu, `1 200` ar atstarpi, izdevums vai
+  ienākums, kategorija no vārdnīcas `src/cik/parser/keywords.toml`
+- neskaidru summu (`1.200`, `3,505`, divi skaitļi) bots neuzmin, bet pajautā;
+  bez summas parāda piemēru
+- nezināms vārds: ieraksts saglabājas kategorijā „Cits”, bots jautā kategoriju ar pogām
+- `/ieraksti`: pēdējie ieraksti ar numuriem
+- `/kopsavilkums`: ienākumi, izdevumi, starpība un izdevumi pa kategorijām šajā mēnesī
+  (Rīgas laikā); tukšs mēnesis un kļūda ar pogu „Mēģināt vēlreiz”
+- `/labot <nr|last>`, `/labot 3 2,80`, dzēšana ar apstiprinājumu; katra izmaiņa
+  saglabājas tabulā `entry_change`
+- `/limits 600` un `/limits off`: brīdinājums pie 80 % un pārsniegumā, katrs vienreiz mēnesī
+- `/help`
+- svešu ierakstu nevar ne redzēt, ne labot (atbilde: ieraksts nav atrasts); atkārtota ziņa
+  vai atjauninājums neveido otru ierakstu
+
+## Kas izgriezts (nav šajā versijā)
+
+PIN, valodas modelis (Gemini), sākotnējā ziņas teksta glabāšana, CSV eksports, konta dzēšana,
+plānotie uzdevumi (nedēļas kopsavilkums, datu dzēšana pēc termiņa), dublējumi, Caddy un
+webhook. Bots strādā ar long polling, tāpēc HTTPS nav vajadzīgs. Maksāšanas veids (FR-09)
+arī nav ieviests.
