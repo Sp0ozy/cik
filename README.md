@@ -35,7 +35,9 @@ rāda aiz bultiņas, piemēram `@del:1`.
 - valodas modelis (Google Gemini): ja `.env` ir `GEMINI_API_KEY` un lietotājs to atļāvis
   (`/start` vai `/modelis`), nezināma vārda kategoriju uzmin modelis (līdz 200 zīmēm, 5 s
   taimauts, 50 izsaukumi dienā); kļūdas gadījumā ir „Cits” un pogas. Bez atslēgas modelis
-  ir izslēgts
+  ir izslēgts. Modelis strādā Gemini bezmaksas līmenī (15 pieprasījumi minūtē, 500 dienā
+  projektam); pārsniedzot limitu, bots izmanto „Cits” un pogas. Tas atšķiras no K3 DR-08
+  (apmaksātais līmenis)
 - ja kategoriju neatrada parsētājs, sākotnējais ziņas teksts glabājas tabulā `raw_message`
   (to dzēš kopā ar ierakstu)
 - `/ieraksti`: pēdējie ieraksti ar numuriem

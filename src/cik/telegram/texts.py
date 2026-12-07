@@ -60,7 +60,9 @@ HELP = (
 )
 MODEL_EXPLAINED = (
     "Ja Cik neatpazīst vārdu, visu ziņu (līdz 200 zīmēm) var nosūtīt Google Gemini ASV, "
-    "lai tas uzmin kategoriju; tas nav obligāti."
+    "lai tas uzmin kategoriju; tas nav obligāti.\n"
+    "Bezmaksas plānā Google var izmantot nosūtīto tekstu savu pakalpojumu uzlabošanai, "
+    "tāpēc neraksti ziņās personu vārdus vai citas privātas ziņas."
 )
 CONSENT_QUESTION = f"{MODEL_EXPLAINED}\nMainīt vēlāk: /modelis"
 MODEL_OFF = "Valodas modelis šajā serverī nav ieslēgts."
