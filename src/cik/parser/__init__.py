@@ -146,10 +146,16 @@ def match_category(text: str, choices: list[Choice]) -> Choice | None:
 
 
 def parse_message(text: str) -> Parsed:
-    """A leading "+" on the amount or an income-only keyword means income."""
+    """A sign on the amount decides: "+" income, "-" expense. Without a sign it is income only
+    when an income keyword matches and no expense keyword does."""
     amount, sign, raw = _split(text)
     words = tuple(map(normalize, raw))
-    income = sign == "+" or any(w in KEYWORDS[INCOME] and w not in KEYWORDS[EXPENSE] for w in words)
+    if sign:
+        income = sign == "+"
+    else:
+        income = any(w in KEYWORDS[INCOME] for w in words) and not any(
+            w in KEYWORDS[EXPENSE] for w in words
+        )
     kind = INCOME if income else EXPENSE
     code = next((KEYWORDS[kind][w] for w in words if w in KEYWORDS[kind]), None)
     return Parsed(amount, kind, code, " ".join(raw)[:50] if income else None, words)
@@ -199,8 +205,10 @@ def has_amount(text: str) -> bool:
 
 
 def learnable_words(text: str) -> list[str]:
-    """Normalized words of a message worth remembering: 3+ characters, no digits."""
+    """Normalized words of a message worth remembering: at least 3 letters, no digits."""
     words = {normalize(t.strip(_STRIP)) for t in text.split()}
     return sorted(
-        w for w in words if len(w) >= 3 and w not in _CURRENCY_WORDS and not re.search(r"\d", w)
+        w
+        for w in words
+        if sum(c.isalpha() for c in w) >= 3 and w not in _CURRENCY_WORDS and not re.search(r"\d", w)
     )
