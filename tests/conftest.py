@@ -1,0 +1,35 @@
+import os
+from collections.abc import AsyncIterator, Iterator
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from cik.data.db import MIGRATIONS, make_sessionmaker
+
+TEST_DATABASE_URL = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql+asyncpg://cik:cik@localhost:5433/cik_test"
+)
+TABLES = "entry_change, entry, spending_limit, processed_update, app_user"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def schema() -> Iterator[None]:
+    """Rebuild the test database from the real migrations once per run."""
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS))
+    cfg.attributes["url"] = TEST_DATABASE_URL
+    command.downgrade(cfg, "base")
+    command.upgrade(cfg, "head")
+    yield
+
+
+@pytest.fixture
+async def sm() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    maker = make_sessionmaker(TEST_DATABASE_URL)
+    async with maker() as s, s.begin():
+        await s.execute(text(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE"))
+    yield maker
+    await maker.kw["bind"].dispose()
