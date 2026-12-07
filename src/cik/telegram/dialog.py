@@ -1,0 +1,221 @@
+"""Turns one incoming message or button press into service calls and K2 replies.
+
+Transport-neutral, so the aiogram bot and the console runner share it. No business rules here.
+"""
+
+import logging
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from cik import errors, service
+from cik.categories import CATEGORIES
+from cik.config import RIGA
+from cik.data.db import transaction
+from cik.errors import CikError
+from cik.parser import parse_amount
+from cik.telegram import texts
+
+log = logging.getLogger("cik")
+
+Buttons = list[list[tuple[str, str]]]  # rows of (label, callback_data)
+
+# shortcut: in-memory and per-process; lost on restart. Move to the database if the bot
+# ever runs as more than one process.
+_pending_edit: dict[int, int] = {}
+
+
+@dataclass(frozen=True)
+class Incoming:
+    update_id: int
+    telegram_user_id: int
+    chat_id: int
+    occurred_at: datetime
+    message_id: int = 0
+    text: str | None = None
+    data: str | None = None
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    buttons: Buttons = field(default_factory=list)
+
+
+@dataclass
+class _Ctx:
+    op: str = "none"
+    user_id: int | None = None
+
+
+async def handle(sm: async_sessionmaker[AsyncSession], inc: Incoming) -> list[Reply]:
+    """One update, one transaction. Logs carry no amounts, text or Telegram ids (NFR-07)."""
+    started, ctx, code = time.monotonic(), _Ctx(), "OK"
+    try:
+        async with transaction(sm) as s:
+            if await service.claim_update(s, inc.update_id):
+                replies = await _route(s, inc, ctx)
+            else:
+                ctx.op, replies = "duplicate_update", []
+    except CikError as e:
+        e.request_id, code = f"upd-{inc.update_id}", e.code
+        retry = [[("Mēģināt vēlreiz", "sum")]] if e.status == 503 and _is_summary(inc) else []
+        replies = [Reply(texts.error(e), retry)]
+    except Exception as e:  # never let a raw error (with values) reach the user or the log
+        code, replies = f"INTERNAL:{type(e).__name__}", [Reply(texts.INTERNAL_ERROR)]
+    ms = int((time.monotonic() - started) * 1000)
+    log.info(
+        "request_id=upd-%d user=%s op=%s code=%s ms=%d",
+        inc.update_id,
+        ctx.user_id,
+        ctx.op,
+        code,
+        ms,
+    )
+    return replies
+
+
+def _is_summary(inc: Incoming) -> bool:
+    """Known before any database access, so a 503 can still offer the retry button."""
+    if inc.data is not None:
+        return inc.data == "sum"
+    first = (inc.text or "").strip().split(" ")[0]
+    return first.split("@")[0].lower() == "/kopsavilkums"
+
+
+def _entry_buttons(entry_no: int) -> Buttons:
+    return [[("Labot", f"edit:{entry_no}"), ("Dzēst", f"del:{entry_no}")]]
+
+
+def _category_buttons(entry_no: int) -> Buttons:
+    codes = [c for c in CATEGORIES if c != "cits"]
+    rows = [codes[i : i + 3] for i in range(0, len(codes), 3)]
+    buttons = [[(CATEGORIES[c], f"cat:{entry_no}:{c}") for c in row] for row in rows]
+    return [*buttons, [("Atstāt „Cits”", f"keep:{entry_no}")]]
+
+
+def _with_warning(main: Reply, warning: service.LimitWarning | None) -> list[Reply]:
+    if warning is None:
+        return [main]
+    return [main, Reply(texts.warning(warning), [[("Skatīt kopsavilkumu", "sum")]])]
+
+
+def _edited(r: service.EditResult, now: datetime) -> list[Reply]:
+    main = Reply(texts.edited(r, now), [[("Dzēst", f"del:{r.new.entry_no}")]])
+    return _with_warning(main, r.limit_warning)
+
+
+def _int(value: str, usage: str) -> int:
+    if not value.isdigit():
+        raise errors.bad_command(usage)
+    return int(value)
+
+
+async def _summary(s: AsyncSession, uid: int, now: datetime, ctx: _Ctx) -> list[Reply]:
+    ctx.op = "get_summary"
+    result = await service.get_summary(s, uid, service.month_of(now))
+    return [Reply(texts.summary(result, now) if result else texts.EMPTY_MONTH)]
+
+
+async def _route(s: AsyncSession, inc: Incoming, ctx: _Ctx) -> list[Reply]:
+    now = datetime.now(RIGA)
+    if inc.data is not None:
+        return await _button(s, inc, inc.data, ctx, now)
+    text = (inc.text or "").strip()
+    pending = _pending_edit.pop(inc.telegram_user_id, None)
+    cmd, _, arg = text.partition(" ") if text.startswith("/") else ("", "", "")
+    cmd, arg = cmd.split("@")[0].lower(), arg.strip()
+
+    if cmd == "/start":
+        ctx.op = "register_user"
+        ctx.user_id = await service.register_user(s, inc.telegram_user_id, inc.chat_id)
+        return [Reply(texts.START)]
+    if cmd == "/help":
+        ctx.op = "help"
+        return [Reply(texts.HELP)]
+
+    uid = ctx.user_id = await service.get_user_id(s, inc.telegram_user_id)
+    if cmd == "/kopsavilkums":
+        return await _summary(s, uid, now, ctx)
+    if cmd == "/ieraksti":
+        ctx.op = "list_entries"
+        page = _int(arg, "/ieraksti 2") if arg else 1
+        views, total = await service.list_entries(s, uid, page)
+        return [Reply(texts.entries(views, total, page, service.PAGE_SIZE, now))]
+    if cmd == "/labot":
+        ref_text, _, value = arg.partition(" ")
+        ref: service.EntryRef = (
+            "last" if ref_text in ("", "last") else _int(ref_text, "/labot 36 vai /labot last")
+        )
+        if value.strip():
+            ctx.op = "edit_entry"
+            return _edited(await service.edit_entry_from_text(s, uid, ref, value), now)
+        ctx.op = "get_entry"
+        v = await service.get_entry(s, uid, ref)
+        _pending_edit[inc.telegram_user_id] = v.entry_no
+        return [Reply(texts.ask_edit(v, now), [[("Dzēst", f"del:{v.entry_no}")]])]
+    if cmd == "/limits":
+        ctx.op = "set_limit"
+        if not arg:
+            return [Reply(texts.limit_current(await service.get_limit(s, uid)))]
+        if arg.lower() == "off":
+            await service.set_limit(s, uid, None)
+            return [Reply(texts.limit_removed())]
+        amount = parse_amount(arg)
+        await service.set_limit(s, uid, amount)
+        return [Reply(texts.limit_saved(amount))]
+    if cmd:
+        ctx.op = "unknown_command"
+        return [Reply(texts.UNKNOWN_COMMAND)]
+
+    if pending is not None:
+        ctx.op = "edit_entry"
+        return _edited(await service.edit_entry_from_text(s, uid, pending, text), now)
+    ctx.op = "add_entry"
+    r = await service.add_entry(s, uid, text, inc.occurred_at, inc.message_id)
+    buttons = (
+        _category_buttons(r.entry.entry_no)
+        if r.needs_category
+        else _entry_buttons(r.entry.entry_no)
+    )
+    main = Reply(texts.saved(r.entry, r.needs_category, now), buttons)
+    return _with_warning(main, r.limit_warning)
+
+
+async def _button(
+    s: AsyncSession, inc: Incoming, data: str, ctx: _Ctx, now: datetime
+) -> list[Reply]:
+    uid = ctx.user_id = await service.get_user_id(s, inc.telegram_user_id)
+    action, *args = data.split(":")
+    if action == "sum":
+        return await _summary(s, uid, now, ctx)
+    if action == "cancel":
+        ctx.op = "cancel"
+        return [Reply(texts.DELETE_CANCELLED)]
+    if not args or not args[0].isdigit():
+        raise errors.bad_command("/help")  # callback_data is client input: never trust it
+    entry_no = int(args[0])
+    if action == "edit":
+        ctx.op = "get_entry"
+        v = await service.get_entry(s, uid, entry_no)
+        _pending_edit[inc.telegram_user_id] = entry_no
+        return [Reply(texts.ask_edit(v, now), [[("Dzēst", f"del:{entry_no}")]])]
+    if action == "del":
+        ctx.op = "get_entry"
+        v = await service.get_entry(s, uid, entry_no)
+        return [
+            Reply(
+                texts.confirm_delete(v, now),
+                [[("Jā, dzēst", f"delok:{entry_no}"), ("Atcelt", "cancel")]],
+            )
+        ]
+    if action == "delok":
+        ctx.op = "delete_entry"
+        return [Reply(texts.deleted(await service.delete_entry(s, uid, entry_no), now))]
+    if action == "cat" and len(args) == 2:
+        ctx.op = "set_category"
+        return _edited(await service.set_category(s, uid, entry_no, args[1]), now)
+    ctx.op = "keep_category" if action == "keep" else "unknown_button"
+    return []
