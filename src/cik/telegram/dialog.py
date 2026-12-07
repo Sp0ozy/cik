@@ -281,6 +281,7 @@ async def _button(
     if action == "more":
         ctx.op = "category_choices"
         choices = await service.category_choices(s, uid, ref)
+        _pending_category[inc.telegram_user_id] = ref.id  # a typed name now answers this entry
         return [Reply(texts.ALL_CATEGORIES, _choice_buttons(ref.id, choices))]
     if action == "cat" and len(args) == 2 and args[1].isdigit():
         ctx.op = "set_category"
