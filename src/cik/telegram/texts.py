@@ -1,0 +1,202 @@
+"""Bot texts and number/date formatting from K2 (section 3.3., screens S-01..S-20)."""
+
+from datetime import datetime, timedelta
+from decimal import Decimal
+from html import escape
+
+from cik.categories import CATEGORIES
+from cik.config import RIGA
+from cik.errors import CikError
+from cik.service import EditResult, EntryView, LimitWarning, Summary
+
+MINUS = "−"
+NBSP = " "
+MONTHS = [
+    "janvāris",
+    "februāris",
+    "marts",
+    "aprīlis",
+    "maijs",
+    "jūnijs",
+    "jūlijs",
+    "augusts",
+    "septembris",
+    "oktobris",
+    "novembris",
+    "decembris",
+]
+MONTHS_SHORT = [
+    "janv.",
+    "febr.",
+    "marts",
+    "apr.",
+    "maijs",
+    "jūn.",
+    "jūl.",
+    "aug.",
+    "sept.",
+    "okt.",
+    "nov.",
+    "dec.",
+]
+
+START = (
+    "<b>Sveiks! Es esmu Cik.</b>\n"
+    "Raksti man vienu ziņu par katru pirkumu vai ienākumu, "
+    "piemēram: kafija 3,50 vai alga 900.\n"
+    "Ko vēl protu: /help"
+)
+HELP = (
+    "<b>Ko Cik prot</b>\n"
+    "Ieraksts: vārds un summa, piemēram: kafija 3,50 vai alga 1200\n"
+    "/kopsavilkums: mēneša kopsavilkums\n"
+    "/ieraksti: pēdējie ieraksti ar numuriem\n"
+    "/labot 36: labot ierakstu pēc numura (/labot last: pēdējo)\n"
+    "/limits 600: mēneša tēriņu limits (/limits off: noņemt)\n"
+    "/help: šis teksts"
+)
+EMPTY_MONTH = (
+    "<b>Vēl nav ierakstu</b>\n"
+    "Šomēnes vēl nav neviena ieraksta, tāpēc kopsavilkuma vēl nav. "
+    "Uzraksti pirmo, piemēram: kafija 3,50"
+)
+NO_ENTRIES = "<b>Vēl nav ierakstu</b>\nUzraksti pirmo, piemēram: kafija 3,50"
+UNKNOWN_COMMAND = "Tādu komandu nezinu. Komandas: /help"
+DELETE_CANCELLED = "Dzēšana atcelta."
+INTERNAL_ERROR = "<b>Kļūda:</b> kaut kas nogāja greizi. Mēģini vēlreiz."
+
+
+def number(amount: Decimal) -> str:
+    """1 200,00: comma decimals, non-breaking space between thousands."""
+    return f"{amount:,.2f}".replace(",", NBSP).replace(".", ",")
+
+
+def signed(amount: Decimal, direction: str | None) -> str:
+    sign = "" if direction is None or amount == 0 else "+" if direction == "income" else MINUS
+    return f"{sign}{number(amount)}"
+
+
+def money(amount: Decimal, direction: str | None = None) -> str:
+    return f"{signed(amount, direction)} EUR"
+
+
+def when(moment: datetime, now: datetime) -> str:
+    local, today = moment.astimezone(RIGA), now.astimezone(RIGA).date()
+    clock = local.strftime("%H:%M")
+    if local.date() == today:
+        return f"šodien {clock}"
+    if local.date() == today - timedelta(days=1):
+        return f"vakar {clock}"
+    return f"{local.day}. {MONTHS_SHORT[local.month - 1]} {clock}"
+
+
+def _word(v: EntryView) -> str:
+    return "Izdevums" if v.direction == "expense" else "Ienākums"
+
+
+def _label(v: EntryView) -> str:
+    if v.category:
+        return CATEGORIES[v.category]
+    return escape(v.source) if v.source else "bez avota"
+
+
+def head(v: EntryView) -> str:
+    return f"{_word(v)} {money(v.amount, v.direction)}"
+
+
+def one_line(v: EntryView, now: datetime) -> str:
+    return f"{head(v)} · {_label(v)} · {when(v.occurred_at, now)}"
+
+
+def saved(v: EntryView, needs_category: bool, now: datetime) -> str:
+    text = f"<b>Saglabāts</b>\n{head(v)}\n{_label(v)} · {when(v.occurred_at, now)}"
+    return text + "\nKurai kategorijai to pieskaitīt?" if needs_category else text
+
+
+def edited(r: EditResult, now: datetime) -> str:
+    old, new = r.old, r.new
+    amount = head(new)
+    if old.amount != new.amount:
+        amount = (
+            f"{_word(new)} {signed(old.amount, old.direction)} → {money(new.amount, new.direction)}"
+        )
+    label = _label(new)
+    if old.category != new.category:
+        label = f"{_label(old)} → {_label(new)}"
+    return f"<b>Izlabots</b>\n{amount}\n{label} · {when(new.occurred_at, now)}"
+
+
+def ask_edit(v: EntryView, now: datetime) -> str:
+    return (
+        f"<b>Ko labot?</b>\n#{v.entry_no} {one_line(v, now)}\n"
+        "Uzraksti jauno summu (piemēram: 3,00) vai kategoriju (piemēram: transports)."
+    )
+
+
+def confirm_delete(v: EntryView, now: datetime) -> str:
+    return f"<b>Dzēst šo ierakstu?</b>\n{one_line(v, now)}\nDzēsto ierakstu nevarēs atjaunot."
+
+
+def deleted(v: EntryView, now: datetime) -> str:
+    return f"<b>Dzēsts</b>\n{one_line(v, now)}\nKopsavilkumā tas vairs netiek ieskaitīts."
+
+
+def entries(views: list[EntryView], total: int, page: int, page_size: int, now: datetime) -> str:
+    if not views:
+        return NO_ENTRIES
+    lines = [f"<b>Pēdējie ieraksti ({len(views)} no {total})</b>"]
+    for v in views:
+        lines += [f"#{v.entry_no} {head(v)}", f"{_label(v)} · {when(v.occurred_at, now)}"]
+    lines.append(f"Labot: /labot {views[0].entry_no}")
+    if total > page * page_size:
+        lines.append(f"Vecāki: /ieraksti {page + 1}")
+    return "\n".join(lines)
+
+
+def summary(s: Summary, now: datetime) -> str:
+    month = MONTHS[s.month.month - 1]
+    day = now.astimezone(RIGA).day
+    period = f"1.–{day}. {month} {s.month.year}" if day > 1 else f"1. {month} {s.month.year}"
+    diff = s.difference
+    lines = [
+        f"<b>Kopsavilkums: {month}</b>",
+        period,
+        f"Ienākumi: {money(s.income, 'income')}",
+        f"Izdevumi: {money(s.expense, 'expense')}",
+        f"Starpība: {money(abs(diff), 'income' if diff >= 0 else 'expense')}",
+    ]
+    if s.by_category:
+        lines.append("<b>Izdevumi pa kategorijām</b>")
+        lines += [f"{CATEGORIES[c]}: {money(total, 'expense')}" for c, total in s.by_category]
+    lines.append(f"Ieraksti: {s.count} · saraksts: /ieraksti")
+    return "\n".join(lines)
+
+
+def limit_saved(amount: Decimal) -> str:
+    return (
+        f"<b>Saglabāts</b>\nMēneša limits: {money(amount)}\nBrīdināšu, kad būs iztērēti 80{NBSP}%."
+    )
+
+
+def limit_removed() -> str:
+    return "<b>Limits noņemts</b>\nBrīdinājumi vairs nenāks."
+
+
+def limit_current(amount: Decimal | None) -> str:
+    if amount is None:
+        return "Limits nav uzlikts. Uzliec, piemēram: /limits 600"
+    return f"Mēneša limits: {money(amount)}\nNoņemt: /limits off"
+
+
+def warning(w: LimitWarning) -> str:
+    spent = f"Iztērēti {number(w.spent)} no {number(w.limit)} EUR ({w.percent}{NBSP}%)."
+    rest = (
+        f"Limits pārsniegts par {money(w.spent - w.limit)}."
+        if w.over
+        else f"Līdz mēneša beigām paliek {money(w.limit - w.spent)}."
+    )
+    return f"<blockquote><b>Brīdinājums</b>\n{spent} {rest}</blockquote>"
+
+
+def error(e: CikError) -> str:
+    return f"<b>Kļūda:</b> {escape(e.user_message)}"
