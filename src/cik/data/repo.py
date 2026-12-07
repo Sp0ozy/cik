@@ -1,11 +1,15 @@
-"""Data access. Every entry query carries WHERE user_id = :user_id (K3, 3.2.)."""
+"""Data access. Every entry query carries WHERE user_id = :user_id (K3, 3.2.).
+
+The exceptions are the scheduled-job queries at the end, which are never driven by a user.
+"""
 
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from cik.data.models import AppUser, Entry, ProcessedUpdate, SpendingLimit
 
@@ -113,3 +117,22 @@ async def month_expenses(s: AsyncSession, user_id: int, start: datetime, end: da
 async def get_limit(s: AsyncSession, user_id: int) -> SpendingLimit | None:
     stmt = select(SpendingLimit).where(SpendingLimit.user_id == user_id).with_for_update()
     return (await s.execute(stmt)).scalar_one_or_none()
+
+
+async def delete_before(
+    s: AsyncSession, column: InstrumentedAttribute[datetime], before: datetime
+) -> int:
+    """Retention job: rows of every user whose column is older than before."""
+    result = await s.execute(delete(column.class_).where(column < before))
+    return result.rowcount
+
+
+async def users_with_entries(
+    s: AsyncSession, start: datetime, end: datetime
+) -> list[tuple[int, int]]:
+    """Weekly job: (user_id, chat_id) of every user with an entry in [start, end)."""
+    has_entry = exists().where(
+        Entry.user_id == AppUser.id, Entry.occurred_at >= start, Entry.occurred_at < end
+    )
+    stmt = select(AppUser.id, AppUser.chat_id).where(has_entry).order_by(AppUser.id)
+    return [(u, c) for u, c in (await s.execute(stmt)).all()]
