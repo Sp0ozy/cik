@@ -63,8 +63,8 @@ rāda aiz bultiņas, piemēram `@del:1`.
 - `/labot <nr|last>`, `/labot 3 2,80`, dzēšana ar apstiprinājumu; katra izmaiņa
   saglabājas tabulā `entry_change`
 - `/limits 600` un `/limits off`: brīdinājums pie 80 % un pārsniegumā, katrs vienreiz mēnesī
-- `/eksports`: visi ieraksti CSV failā (UTF-8 ar BOM, atdalītājs `;`, decimālkomats, lai
-  latviskais Excel parāda garumzīmes un summas); kategorija abiem veidiem, avots ienākumiem
+- `/eksports`: visi ieraksti parastā CSV failā (UTF-8 ar BOM, lai Excel parāda garumzīmes;
+  atdalītājs `,`, summā punkts); kategorija abiem veidiem, avots ienākumiem
 - `/dzest_visu`: bots paskaidro, kas tiks dzēsts, un gaida vārdu `DZĒST` (der arī `dzest`);
   jebkura cita atbilde atceļ. Vienā transakcijā dzēš lietotāju un visus viņa datus; pēc tam
   jāsāk ar `/start`
