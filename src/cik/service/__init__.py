@@ -377,14 +377,19 @@ async def export_csv(s: AsyncSession, user_id: int) -> bytes | None:
             [
                 e.entry_no,
                 e.occurred_at.astimezone(RIGA).strftime("%Y-%m-%d %H:%M"),
-                "izdevums" if e.direction == "expense" else "ienākums",
+                _cell("izdevums" if e.direction == "expense" else "ienākums"),
                 str(e.amount).replace(".", ","),
-                e.currency,
-                CATEGORIES[CATEGORY_CODES[e.category_id]] if e.category_id else "",
-                e.source or "",
+                _cell(e.currency),
+                _cell(CATEGORIES[CATEGORY_CODES[e.category_id]] if e.category_id else ""),
+                _cell(e.source or ""),
             ]
         )
     return out.getvalue().encode("utf-8-sig")
+
+
+def _cell(text: str) -> str:
+    """A text cell Excel would read as a formula gets a leading apostrophe."""
+    return f"'{text}" if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
 
 
 async def set_limit(s: AsyncSession, user_id: int, amount: Decimal | None) -> Decimal | None:
