@@ -15,7 +15,8 @@ from cik.config import RIGA
 from cik.data.db import transaction
 from cik.errors import CikError
 from cik.model import ModelClient
-from cik.parser import Choice, parse_amount
+from cik.parser import Choice, has_amount, parse_amount
+from cik.service import EntryId
 from cik.telegram import texts
 
 log = logging.getLogger("cik")
@@ -27,6 +28,8 @@ CONSENT_BUTTONS: Buttons = [[("Atļaut", "consent:yes"), ("Neatļaut", "consent:
 # ever runs as more than one process.
 _pending_edit: dict[int, int] = {}
 _pending_deletion: set[int] = set()  # same shortcut as _pending_edit
+# entry id whose category question is open; same shortcut as _pending_edit
+_pending_category: dict[int, int] = {}
 DELETE_CONFIRM_WORDS = ("dzēst", "dzest")
 
 
@@ -137,6 +140,7 @@ async def _route(
         return await _button(s, inc, inc.data, ctx, now)
     text = (inc.text or "").strip()
     pending = _pending_edit.pop(inc.telegram_user_id, None)
+    asked = _pending_category.pop(inc.telegram_user_id, None)
     cmd, _, arg = text.partition(" ") if text.startswith("/") else ("", "", "")
     cmd, arg = cmd.split("@")[0].lower(), arg.strip()
 
@@ -216,8 +220,18 @@ async def _route(
             if e.code != "ENTRY_NOT_FOUND":
                 _pending_edit[inc.telegram_user_id] = pending
             raise
+    if asked is not None and not has_amount(text):
+        ctx.op = "set_category"
+        try:
+            return _edited(await service.set_category_by_name(s, uid, EntryId(asked), text), now)
+        except CikError as e:
+            if e.code != "ENTRY_NOT_FOUND":
+                _pending_category[inc.telegram_user_id] = asked
+            raise
     ctx.op = "add_entry"
     r = await service.add_entry(s, uid, text, inc.occurred_at, inc.message_id, model)
+    if r.needs_category:
+        _pending_category[inc.telegram_user_id] = r.entry.id
     buttons = (
         _category_buttons(r.entry.id, r.suggestions)
         if r.needs_category
@@ -244,7 +258,9 @@ async def _button(
         return [Reply(texts.consent_saved(consent))]
     if not args or not args[0].isdigit():
         raise errors.bad_command("/help")  # callback_data is client input: never trust it
-    ref = service.EntryId(int(args[0]))
+    ref = EntryId(int(args[0]))
+    if action in ("cat", "keep") and _pending_category.get(inc.telegram_user_id) == ref.id:
+        del _pending_category[inc.telegram_user_id]
     if action == "edit":
         ctx.op = "get_entry"
         v = await service.get_entry(s, uid, ref)

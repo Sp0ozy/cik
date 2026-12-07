@@ -20,6 +20,7 @@ from cik.config import RIGA
 from cik.data import repo
 from cik.data.models import (
     AppUser,
+    Category,
     Entry,
     EntryChange,
     ProcessedUpdate,
@@ -30,6 +31,7 @@ from cik.model import ModelClient, guess_category
 from cik.parser import (
     Choice,
     check_amount,
+    learnable_words,
     match_category,
     parse_amount,
     parse_message,
@@ -47,6 +49,8 @@ class EntryId:
 EntryRef = int | Literal["last"] | EntryId
 PAGE_SIZE = 5
 MODEL_CALLS_PER_DAY = 50  # R-05
+MAX_OWN_CATEGORIES = 30  # per user, both kinds together
+MAX_NAME = 30
 RETENTION_AT = time(3, 0)  # daily, Riga (DR-09)
 WEEKLY_AT = time(9, 0)  # Mondays, Riga (FR-10)
 
@@ -238,8 +242,9 @@ async def add_entry(
 ) -> AddResult:
     """API-04. A repeated source_message_id returns the existing entry.
 
-    An expense without a known category goes to the model (if any); on any model failure it
-    is saved as "cits" of its kind and the user is asked (NFR-02).
+    The category comes from, in order: a word the user filed before (user_keyword), the
+    keyword dictionary, the model (expenses only, if any). Otherwise the entry is saved as
+    "cits" of its kind and the user is asked (NFR-02).
     """
     cats = await _categories(s, user_id)
     existing = await repo.find_entry_by_message(s, user_id, source_message_id)
@@ -248,17 +253,21 @@ async def add_entry(
     parsed = parse_message(text)
     kind = parsed.direction
     entry_no = await repo.take_entry_no(s, user_id)
-    code, parsed_by = parsed.category, "parser"
-    if kind == EXPENSE and code is None and model is not None:
+    category_id = await repo.learned_category(s, user_id, parsed.words, kind)
+    parsed_by = "user" if category_id else "parser"
+    if category_id is None and parsed.category is not None:
+        category_id = _builtin(cats, kind, parsed.category).id
+    if category_id is None and kind == EXPENSE and model is not None:
         code = await _model_category(s, user_id, text, model)
-        parsed_by = "model" if code else "parser"
+        if code is not None:
+            category_id, parsed_by = _builtin(cats, kind, code).id, "model"
     entry = Entry(
         user_id=user_id,
         entry_no=entry_no,
         direction=kind,
         amount=parsed.amount,
         currency="EUR",
-        category_id=_builtin(cats, kind, code or OTHER).id,
+        category_id=category_id or _builtin(cats, kind, OTHER).id,
         source=parsed.source,
         occurred_at=occurred_at,
         source_message_id=source_message_id,
@@ -266,10 +275,10 @@ async def add_entry(
     )
     s.add(entry)
     await s.flush()
-    if parsed.category is None:
-        s.add(RawMessage(entry_id=entry.id, text=text))
+    if parsed.category is None or parsed_by != "parser":
+        s.add(RawMessage(entry_id=entry.id, text=text))  # kept to learn from a later answer
     warning = await _check_limit(s, user_id, occurred_at) if kind == EXPENSE else None
-    if code is not None:
+    if category_id is not None:
         return AddResult(_view(entry, cats), False, warning, False)
     year = datetime(now().year, 1, 1, tzinfo=RIGA)
     usage = await repo.category_usage(s, user_id, year)
@@ -313,7 +322,8 @@ async def edit_entry(
 ) -> EditResult:
     """API-06 (and API-05 set_category). Writes entry_change in the same transaction.
 
-    The category must be a built-in or the user's own one of the entry's kind.
+    The category must be a built-in or the user's own one of the entry's kind. A new category
+    is learned for the words of the entry's text, if the text is still kept (raw_message).
     """
     entry = await _resolve(s, user_id, ref)
     cats = await _categories(s, user_id)
@@ -339,6 +349,10 @@ async def edit_entry(
         )
     )
     await s.flush()
+    if new.category != old.category:
+        text = await repo.raw_text(s, user_id, entry.id)
+        if text is not None:
+            await repo.learn(s, user_id, learnable_words(text), entry.category_id)
     warning = None
     if entry.direction == EXPENSE and new.amount != old.amount:
         warning = await _check_limit(s, user_id, entry.occurred_at)
@@ -350,6 +364,27 @@ async def set_category(
 ) -> EditResult:
     """API-05: answer to the category question (S-05)."""
     return await edit_entry(s, user_id, ref, category_id=category_id)
+
+
+async def set_category_by_name(
+    s: AsyncSession, user_id: int, ref: EntryRef, text: str
+) -> EditResult:
+    """The category question answered by typing: an existing category of the entry's kind
+    (name or keyword, ignoring case and diacritics), else a new own category with that name."""
+    entry = await _resolve(s, user_id, ref)
+    cats = await _categories(s, user_id)
+    chosen = match_category(text, _of_kind(cats, entry.direction))
+    if chosen is not None:
+        return await edit_entry(s, user_id, ref, category_id=chosen.id)
+    name = " ".join(text.split())
+    if not name or len(name) > MAX_NAME:
+        raise errors.category_name_invalid(MAX_NAME)
+    if sum(c.code is None for c in cats.values()) >= MAX_OWN_CATEGORIES:
+        raise errors.too_many_categories(MAX_OWN_CATEGORIES)
+    own = Category(name_lv=name, kind=entry.direction, user_id=user_id)
+    s.add(own)
+    await s.flush()
+    return await edit_entry(s, user_id, ref, category_id=own.id)
 
 
 async def edit_entry_from_text(

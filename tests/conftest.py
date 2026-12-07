@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cik.data.db import MIGRATIONS, make_sessionmaker
+from cik.telegram import dialog
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://cik:cik@127.0.0.1:5433/cik_test"
@@ -42,3 +43,11 @@ async def sm() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
             await s.execute(text(statement))
     yield maker
     await maker.kw["bind"].dispose()
+
+
+@pytest.fixture(autouse=True)
+def no_pending_questions() -> None:
+    """The dialog keeps open questions in memory; each test starts without any."""
+    dialog._pending_edit.clear()
+    dialog._pending_deletion.clear()
+    dialog._pending_category.clear()

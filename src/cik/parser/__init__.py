@@ -187,3 +187,20 @@ def suggest(words: tuple[str, ...], choices: list[Choice], usage: dict[int, int]
         return best + (USAGE_BOOST * usage.get(c.id, 0) / top if top else 0.0)
 
     return sorted(candidates, key=score, reverse=True)[:SUGGESTIONS]
+
+
+def has_amount(text: str) -> bool:
+    """False only when text has no number at all, so it can be a category name."""
+    try:
+        _split(text)
+    except errors.CikError as e:
+        return e.code != "AMOUNT_NOT_FOUND"
+    return True
+
+
+def learnable_words(text: str) -> list[str]:
+    """Normalized words of a message worth remembering: 3+ characters, no digits."""
+    words = {normalize(t.strip(_STRIP)) for t in text.split()}
+    return sorted(
+        w for w in words if len(w) >= 3 and w not in _CURRENCY_WORDS and not re.search(r"\d", w)
+    )

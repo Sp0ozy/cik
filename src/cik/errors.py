@@ -74,6 +74,27 @@ def category_unknown() -> CikError:
     )
 
 
+def category_name_invalid(max_len: int) -> CikError:
+    return CikError(
+        "CATEGORY_NAME_INVALID",
+        400,
+        f"Kategorijas nosaukumā var būt no 1 līdz {max_len} zīmēm. Uzraksti īsāku.",
+        "category: name empty or too long",
+        "name",
+    )
+
+
+def too_many_categories(limit: int) -> CikError:
+    return CikError(
+        "TOO_MANY_CATEGORIES",
+        400,
+        f"Var izveidot ne vairāk kā {limit} savas kategorijas. "
+        "Uzraksti kādas esošās kategorijas nosaukumu.",
+        "category: own category limit reached",
+        "name",
+    )
+
+
 def nothing_to_change() -> CikError:
     return CikError(
         "NOTHING_TO_CHANGE",
