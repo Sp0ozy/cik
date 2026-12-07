@@ -32,6 +32,10 @@ rāda aiz bultiņas, piemēram `@del:1`.
 - neskaidru summu (`1.200`, `3,505`, divi skaitļi) bots neuzmin, bet pajautā;
   bez summas parāda piemēru
 - nezināms vārds: ieraksts saglabājas kategorijā „Cits”, bots jautā kategoriju ar pogām
+- valodas modelis (Google Gemini): ja `.env` ir `GEMINI_API_KEY` un lietotājs to atļāvis
+  (`/start` vai `/modelis`), nezināma vārda kategoriju uzmin modelis (līdz 200 zīmēm, 5 s
+  taimauts, 50 izsaukumi dienā); kļūdas gadījumā ir „Cits” un pogas. Bez atslēgas modelis
+  ir izslēgts
 - `/ieraksti`: pēdējie ieraksti ar numuriem
 - `/kopsavilkums`: ienākumi, izdevumi, starpība un izdevumi pa kategorijām šajā mēnesī
   (Rīgas laikā); tukšs mēnesis un kļūda ar pogu „Mēģināt vēlreiz”
@@ -44,7 +48,7 @@ rāda aiz bultiņas, piemēram `@del:1`.
 
 ## Kas izgriezts (nav šajā versijā)
 
-PIN, valodas modelis (Gemini), sākotnējā ziņas teksta glabāšana, CSV eksports, konta dzēšana,
+PIN, sākotnējā ziņas teksta glabāšana, CSV eksports, konta dzēšana,
 plānotie uzdevumi (nedēļas kopsavilkums, datu dzēšana pēc termiņa), dublējumi, Caddy un
 webhook. Bots strādā ar long polling, tāpēc HTTPS nav vajadzīgs. Maksāšanas veids (FR-09)
 arī nav ieviests.
