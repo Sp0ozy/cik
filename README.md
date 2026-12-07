@@ -46,13 +46,16 @@ rāda aiz bultiņas, piemēram `@del:1`.
 - `/limits 600` un `/limits off`: brīdinājums pie 80 % un pārsniegumā, katrs vienreiz mēnesī
 - `/eksports`: visi ieraksti CSV failā (UTF-8 ar BOM, atdalītājs `;`, decimālkomats, lai
   latviskais Excel parāda garumzīmes un summas)
+- `/dzest_visu`: bots paskaidro, kas tiks dzēsts, un gaida vārdu `DZĒST` (der arī `dzest`);
+  jebkura cita atbilde atceļ. Vienā transakcijā dzēš lietotāju un visus viņa datus; pēc tam
+  jāsāk ar `/start`
 - `/help`
 - svešu ierakstu nevar ne redzēt, ne labot (atbilde: ieraksts nav atrasts); atkārtota ziņa
   vai atjauninājums neveido otru ierakstu
 
 ## Kas izgriezts (nav šajā versijā)
 
-PIN, konta dzēšana,
+PIN (un tātad arī dzēšana pēc 24 h bez PIN),
 plānotie uzdevumi (nedēļas kopsavilkums, datu dzēšana pēc termiņa), dublējumi, Caddy un
 webhook. Bots strādā ar long polling, tāpēc HTTPS nav vajadzīgs. Maksāšanas veids (FR-09)
 arī nav ieviests.
