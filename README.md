@@ -36,6 +36,8 @@ rāda aiz bultiņas, piemēram `@del:1`.
   (`/start` vai `/modelis`), nezināma vārda kategoriju uzmin modelis (līdz 200 zīmēm, 5 s
   taimauts, 50 izsaukumi dienā); kļūdas gadījumā ir „Cits” un pogas. Bez atslēgas modelis
   ir izslēgts
+- ja kategoriju neatrada parsētājs, sākotnējais ziņas teksts glabājas tabulā `raw_message`
+  (to dzēš kopā ar ierakstu)
 - `/ieraksti`: pēdējie ieraksti ar numuriem
 - `/kopsavilkums`: ienākumi, izdevumi, starpība un izdevumi pa kategorijām šajā mēnesī
   (Rīgas laikā); tukšs mēnesis un kļūda ar pogu „Mēģināt vēlreiz”
@@ -48,7 +50,7 @@ rāda aiz bultiņas, piemēram `@del:1`.
 
 ## Kas izgriezts (nav šajā versijā)
 
-PIN, sākotnējā ziņas teksta glabāšana, CSV eksports, konta dzēšana,
+PIN, CSV eksports, konta dzēšana,
 plānotie uzdevumi (nedēļas kopsavilkums, datu dzēšana pēc termiņa), dublējumi, Caddy un
 webhook. Bots strādā ar long polling, tāpēc HTTPS nav vajadzīgs. Maksāšanas veids (FR-09)
 arī nav ieviests.

@@ -15,7 +15,7 @@ from cik import errors
 from cik.categories import CATEGORIES, CATEGORY_CODES, CATEGORY_IDS
 from cik.config import RIGA
 from cik.data import repo
-from cik.data.models import AppUser, Entry, EntryChange, SpendingLimit
+from cik.data.models import AppUser, Entry, EntryChange, RawMessage, SpendingLimit
 from cik.model import ModelClient, guess_category
 from cik.parser import category_from_text, check_amount, parse_amount, parse_message
 
@@ -217,6 +217,8 @@ async def add_entry(
     )
     s.add(entry)
     await s.flush()
+    if expense and parsed.category is None:
+        s.add(RawMessage(entry_id=entry.id, text=text))
     warning = await _check_limit(s, user_id, occurred_at) if expense else None
     return AddResult(_view(entry), expense and category is None, warning, False)
 

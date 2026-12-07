@@ -84,6 +84,18 @@ class Entry(Base):
     parsed_by: Mapped[str] = mapped_column(Text, server_default="parser")
 
 
+class RawMessage(Base):
+    """Original text, kept only when the parser found no category (FR-05); 30 days."""
+
+    __tablename__ = "raw_message"
+
+    entry_id: Mapped[int] = mapped_column(
+        ForeignKey("entry.id", ondelete="CASCADE"), primary_key=True
+    )
+    text: Mapped[str] = mapped_column(Text)
+    stored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+
+
 class EntryChange(Base):
     __tablename__ = "entry_change"
     __table_args__ = (CheckConstraint("change_type IN ('edit', 'delete')", name="change_type"),)
