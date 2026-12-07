@@ -33,7 +33,17 @@ def test_amount_formats(text: str, amount: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["kafija 1.200", "kafija 3,505", "kafija 1.200,50", "kafija 3 un maize 2", "3 eiro 50"],
+    [
+        "kafija 1.200",
+        "kafija 3,505",
+        "kafija 1.200,50",
+        "kafija 3 un maize 2",
+        "3 eiro 50",
+        "kafija ,50",
+        "kafija .50",
+        "kafija (,50)",
+        "kafija -,50",
+    ],
 )
 def test_ambiguous_amount_is_not_guessed(text: str) -> None:
     with pytest.raises(CikError) as e:
