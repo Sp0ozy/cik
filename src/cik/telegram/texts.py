@@ -281,8 +281,9 @@ def my_data(d: MyData) -> str:
         "Ierakstus un to labojumus: 24 mēnešus.\n"
         "Ziņu tekstus: 30 dienas.\n"
         "Pārējo: līdz konta dzēšanai ar /dzest_visu.\n"
-        "<b>Ko neglabāju</b>\n"
-        "Tavu vārdu, lietotājvārdu, tālruņa numuru un e-pastu."
+        "<b>Ko neprasu</b>\n"
+        "Tavu vārdu, lietotājvārdu, tālruņa numuru un e-pastu. Ja tos ieraksti ziņā, "
+        "ziņas teksts var tikt saglabāts uz 30 dienām."
     )
 
 
