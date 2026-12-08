@@ -201,9 +201,9 @@ async def stored_counts(s: AsyncSession, user_id: int) -> dict[str, int]:
         .join(Entry, Entry.id == RawMessage.entry_id)
         .where(Entry.user_id == user_id),
         "category": select(func.count()).select_from(Category).where(Category.user_id == user_id),
-        "user_keyword": select(func.count())
-        .select_from(UserKeyword)
-        .where(UserKeyword.user_id == user_id),
+        "user_keyword": select(func.count(func.distinct(UserKeyword.word))).where(
+            UserKeyword.user_id == user_id
+        ),
     }
     return {name: (await s.execute(stmt)).scalar_one() for name, stmt in counts.items()}
 

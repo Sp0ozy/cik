@@ -33,7 +33,9 @@ async def stored(sm: SM, tg_id: int) -> tuple[list[int], datetime | None]:
             .join(Entry, Entry.id == RawMessage.entry_id)
             .where(Entry.user_id == user.id),
             select(func.count()).select_from(Category).where(Category.user_id == user.id),
-            select(func.count()).select_from(UserKeyword).where(UserKeyword.user_id == user.id),
+            select(func.count(func.distinct(UserKeyword.word))).where(
+                UserKeyword.user_id == user.id
+            ),
         ]
         return [(await s.execute(c)).scalar_one() for c in counts], user.model_consent_at
 
@@ -63,6 +65,26 @@ async def test_my_data_matches_the_database(sm: SM) -> None:
         f"Google Gemini atļauja: jā (izvēlēts {day})",
     ]:
         assert line in reply.splitlines()
+
+
+async def test_word_learned_for_both_kinds_counts_once(sm: SM) -> None:
+    await say(sm, A, "/start")
+    async with transaction(sm) as s:
+        uid = (
+            await s.execute(select(AppUser.id).where(AppUser.telegram_user_id == A))
+        ).scalar_one()
+        for kind in ("expense", "income"):
+            cat = (
+                (
+                    await s.execute(
+                        select(Category.id).where(Category.kind == kind, Category.user_id.is_(None))
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            s.add(UserKeyword(user_id=uid, kind=kind, word="acme", category_id=cat))
+    assert "Iemācītie vārdi: 1" in (await say(sm, A, "/mani_dati")).splitlines()
 
 
 async def test_my_data_of_a_new_user(sm: SM) -> None:
