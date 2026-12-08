@@ -286,5 +286,30 @@ def my_data(d: MyData) -> str:
     )
 
 
+MAX_TEXT = 4096  # Telegram message limit (NFR-08)
+
+
+def _cut_note(hidden: int) -> str:
+    return f"Teksts ir pārāk garš. Nav parādītas rindas: {hidden}."
+
+
+def fit(text: str, limit: int = MAX_TEXT) -> str:
+    """Cuts a too-long text at a line boundary and says how many lines were left out.
+
+    shortcut: a cut inside a multi-line HTML tag (blockquote) would leave it unclosed; only
+    short replies use one today, close open tags here if a long reply ever does.
+    """
+    if len(text) <= limit:
+        return text
+    lines = text.split("\n")
+    room, kept, size = limit - len(_cut_note(len(lines))), [], 0
+    for line in lines:
+        if size + len(line) + 1 > room:
+            break
+        kept.append(line)
+        size += len(line) + 1
+    return "\n".join([*kept, _cut_note(len(lines) - len(kept))])
+
+
 def error(e: CikError) -> str:
     return f"<b>Kļūda:</b> {escape(e.user_message)}"

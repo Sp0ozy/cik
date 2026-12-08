@@ -5,7 +5,7 @@ Transport-neutral, so the aiogram bot and the console runner share it. No busine
 
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -83,7 +83,7 @@ async def handle(
         code,
         ms,
     )
-    return replies
+    return [replace(r, text=texts.fit(r.text)) for r in replies]
 
 
 def _is_summary(inc: Incoming) -> bool:
