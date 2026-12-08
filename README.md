@@ -68,7 +68,11 @@ rāda aiz bultiņas, piemēram `@del:1`.
 - `/dzest_visu`: bots paskaidro, kas tiks dzēsts, un gaida vārdu `DZĒST` (der arī `dzest`);
   jebkura cita atbilde atceļ. Vienā transakcijā dzēš lietotāju un visus viņa datus; pēc tam
   jāsāk ar `/start`
+- `/mani_dati`: kas par lietotāju glabājas (cik ierakstu, izmaiņu, ziņu tekstu, savu
+  kategoriju, iemācītu vārdu, limits, Gemini atļauja) un cik ilgi (K1 DR-03)
 - `/help`
+- atbilde, kas garāka par 4096 zīmēm (Telegram robeža), tiek saīsināta ar norādi, cik rindu
+  nav parādīts (K1 NFR-08)
 - plānotie uzdevumi (Rīgas laikā, kamēr bots strādā): katru nakti 03:00 dzēš ierakstus un
   to izmaiņas, kas vecākas par 24 mēnešiem, ziņu tekstus pēc 30 dienām un apstrādātos
   atjauninājumus pēc 7 dienām; pirmdienās 09:00 nedēļas kopsavilkums (ienākumi, izdevumi,
@@ -78,7 +82,22 @@ rāda aiz bultiņas, piemēram `@del:1`.
 
 ## Kas izgriezts (nav šajā versijā)
 
-PIN (un tātad arī dzēšana pēc 24 h bez PIN), APScheduler (plānotie uzdevumi glabājas tikai
-atmiņā: ja bots 03:00 nestrādā, dzēšana notiek nākamajā naktī, un nokavētais nedēļas
-kopsavilkums netiek sūtīts), dublējumi, Caddy un webhook. Bots strādā ar long polling, tāpēc HTTPS nav vajadzīgs. Maksāšanas veids (FR-09)
-arī nav ieviests.
+Salīdzinājumā ar K1 un K3 šī ir mazākā versija, kas strādā uz viena datora:
+
+- PIN, sesija, bloķēšana un atjaunošanas kods (K1 5.3., NFR-06), tātad arī dzēšana pēc 24 h
+  bez PIN
+- izvietošana serverī (Hetzner, Caddy, HTTPS, webhook ar `secret_token`, K1 NFR-05). Bots
+  strādā ar long polling, tāpēc HTTPS un webhook nav vajadzīgi
+- dublējumi (`pg_dump`, K1 R-04) un ārēja `/health` uzraudzība (K1 NFR-10)
+- APScheduler: plānotie uzdevumi glabājas tikai atmiņā. Ja bots 03:00 nestrādā, dzēšana notiek
+  nākamajā naktī, un nokavētais nedēļas kopsavilkums netiek sūtīts
+- maksāšanas veids (FR-09)
+- atsevišķas datubāzes lomas (K3: `entry_change` tikai INSERT un SELECT); lietotne izmanto
+  vienu lomu
+- import-linter moduļu robežām (K3 lēmums 1)
+- Telegram izsaukuma atkārtošana 3 reizes (K3); neizdevusies atbilde tiek ierakstīta žurnālā
+- NFR-01 (2 s uz servera) un NFR-04 (200 ziņu marķēta kopa) mērījumi; ir tikai testi
+  kopsavilkumam (1000 ieraksti zem 1 s) un 200 ierakstu kontroles kopa
+- Gemini apmaksātais līmenis (K1 DR-08): tiek izmantots bezmaksas līmenis, skat. augstāk
+
+Drošība un atslēgu nomaiņa: [SECURITY.md](SECURITY.md).
