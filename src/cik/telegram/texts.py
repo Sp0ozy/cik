@@ -6,7 +6,7 @@ from html import escape
 
 from cik.config import RIGA
 from cik.errors import CikError
-from cik.service import EditResult, EntryView, LimitWarning, Summary
+from cik.service import EditResult, EntryView, LimitWarning, MyData, Summary
 
 MINUS = "−"
 NBSP = " "
@@ -57,6 +57,7 @@ HELP = (
     "/limits 600: mēneša tēriņu limits (/limits off: noņemt)\n"
     "/eksports: visi ieraksti CSV failā\n"
     "/modelis: atļaut vai aizliegt Google Gemini minēt kategoriju\n"
+    "/mani_dati: ko par tevi glabāju un cik ilgi\n"
     "/dzest_visu: dzēst kontu un visus datus\n"
     "/help: šis teksts"
 )
@@ -257,6 +258,32 @@ def consent_saved(consent: bool) -> str:
     if consent:
         return "<b>Saglabāts</b>\nZiņas ar neatpazītu vārdu sūtīšu Google Gemini. Atsaukt: /modelis"
     return "<b>Saglabāts</b>\nGoogle Gemini neko nesūtīšu. Mainīt: /modelis"
+
+
+def my_data(d: MyData) -> str:
+    if d.model_consent is None or d.model_consent_at is None:
+        consent = "vēl nav izvēlēts"
+    else:
+        day = d.model_consent_at.astimezone(RIGA).strftime("%d.%m.%Y")
+        consent = f"{'jā' if d.model_consent else 'nē'} (izvēlēts {day})"
+    limit = money(d.limit) if d.limit is not None else "nav"
+    return (
+        "<b>Mani dati</b>\n"
+        "Par tevi glabāju:\n"
+        f"Ieraksti: {d.entries}\n"
+        f"Ierakstu labojumi un dzēšanas: {d.changes}\n"
+        f"Saglabātie ziņu teksti: {d.texts}\n"
+        f"Tavas kategorijas: {d.own_categories}\n"
+        f"Iemācītie vārdi: {d.learned_words}\n"
+        f"Mēneša limits: {limit}\n"
+        f"Google Gemini atļauja: {consent}\n"
+        "<b>Cik ilgi glabāju</b>\n"
+        "Ierakstus un to labojumus: 24 mēnešus.\n"
+        "Ziņu tekstus: 30 dienas.\n"
+        "Pārējo: līdz konta dzēšanai ar /dzest_visu.\n"
+        "<b>Ko neglabāju</b>\n"
+        "Tavu vārdu, lietotājvārdu, tālruņa numuru un e-pastu."
+    )
 
 
 def error(e: CikError) -> str:

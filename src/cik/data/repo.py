@@ -15,6 +15,7 @@ from cik.data.models import (
     AppUser,
     Category,
     Entry,
+    EntryChange,
     ProcessedUpdate,
     RawMessage,
     SpendingLimit,
@@ -186,6 +187,25 @@ async def month_expenses(s: AsyncSession, user_id: int, start: datetime, end: da
         Entry.occurred_at < end,
     )
     return Decimal((await s.execute(stmt)).scalar_one())
+
+
+async def stored_counts(s: AsyncSession, user_id: int) -> dict[str, int]:
+    """Rows the user owns per table (DR-03)."""
+    counts = {
+        "entry": select(func.count()).select_from(Entry).where(Entry.user_id == user_id),
+        "entry_change": select(func.count())
+        .select_from(EntryChange)
+        .where(EntryChange.user_id == user_id),
+        "raw_message": select(func.count())
+        .select_from(RawMessage)
+        .join(Entry, Entry.id == RawMessage.entry_id)
+        .where(Entry.user_id == user_id),
+        "category": select(func.count()).select_from(Category).where(Category.user_id == user_id),
+        "user_keyword": select(func.count())
+        .select_from(UserKeyword)
+        .where(UserKeyword.user_id == user_id),
+    }
+    return {name: (await s.execute(stmt)).scalar_one() for name, stmt in counts.items()}
 
 
 async def get_limit(s: AsyncSession, user_id: int) -> SpendingLimit | None:

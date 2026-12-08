@@ -197,6 +197,9 @@ async def _route(
         ctx.op = "export_csv"
         data = await service.export_csv(s, uid)
         return [Reply(texts.EXPORTED, document=data) if data else Reply(texts.NO_ENTRIES)]
+    if cmd == "/mani_dati":
+        ctx.op = "get_my_data"
+        return [Reply(texts.my_data(await service.get_my_data(s, uid)))]
     if cmd == "/dzest_visu":
         ctx.op = "request_deletion"
         _pending_deletion.add(inc.telegram_user_id)
