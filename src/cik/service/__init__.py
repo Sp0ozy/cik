@@ -206,6 +206,34 @@ async def _model_category(
     return None if chosen is None or chosen.code == OTHER else chosen
 
 
+@dataclass(frozen=True)
+class MyData:
+    entries: int
+    changes: int
+    texts: int
+    own_categories: int
+    learned_words: int
+    limit: Decimal | None
+    model_consent: bool | None
+    model_consent_at: datetime | None
+
+
+async def get_my_data(s: AsyncSession, user_id: int) -> MyData:
+    """API-16 get_my_data (DR-03): what is stored about the user."""
+    user = await _user(s, user_id)
+    n = await repo.stored_counts(s, user_id)
+    return MyData(
+        n["entry"],
+        n["entry_change"],
+        n["raw_message"],
+        n["category"],
+        n["user_keyword"],
+        await get_limit(s, user_id),
+        user.model_consent,
+        user.model_consent_at,
+    )
+
+
 async def delete_account(s: AsyncSession, user_id: int) -> None:
     """API-17 (DR-05): everything of the user, in the caller's single transaction."""
     await repo.delete_user(s, user_id)
